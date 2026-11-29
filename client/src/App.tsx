@@ -16,6 +16,7 @@ import {
 import { useRoomConnection, type RoomJoinRequest } from "./net/use-room-connection.js";
 import { useRaceProgress } from "./net/use-race-progress.js";
 import { raceCharacters } from "./race-characters.js";
+import { nextCountdownSample, raceCountdown, RaceCountdownLine } from "./race-countdown.js";
 import { adoptRacePassage, racePassageIsOnScreen } from "./race-room.js";
 import { RaceResults } from "./race-results.js";
 import { RaceStandings } from "./race-standings.js";
@@ -114,6 +115,7 @@ export function App() {
   const [draftRoom, setDraftRoom] = useState("");
   const [localError, setLocalError] = useState<string | undefined>(undefined);
   const [request, setRequest] = useState<RoomJoinRequest | undefined>(undefined);
+  const [countdownSample, setCountdownSample] = useState(() => Date.now());
   const connection = useRoomConnection(request);
   const { session } = race;
   const progress = useRaceProgress({
@@ -127,6 +129,8 @@ export function App() {
   const adoptedStartsAt = useRef<number | undefined>(undefined);
   const running = isRaceClockRunning(session.timing);
   const stats = liveRaceStats(session.timing, session.typing, session.now);
+  const countdownStartsAt = joined ? room.startsAt : undefined;
+  const countdown = raceCountdown(countdownStartsAt, Math.max(countdownSample, Date.now()));
   const snippet = session.snippet;
 
   useEffect(() => {
@@ -155,6 +159,30 @@ export function App() {
     adoptedStartsAt.current = raceStartsAt;
     setRace((current) => adoptRacePassage(current, raceSnippet));
   }, [joined, raceSnippet, raceStartsAt]);
+
+  useEffect(() => {
+    if (countdownStartsAt === undefined) {
+      return;
+    }
+    let id: number | undefined;
+    const tick = () => {
+      const now = Date.now();
+      setCountdownSample((current) => nextCountdownSample(countdownStartsAt, current, now));
+      if (now >= countdownStartsAt && id !== undefined) {
+        window.clearInterval(id);
+        id = undefined;
+      }
+    };
+    tick();
+    if (Date.now() < countdownStartsAt) {
+      id = window.setInterval(tick, RACE_CLOCK_TICK_MS);
+    }
+    return () => {
+      if (id !== undefined) {
+        window.clearInterval(id);
+      }
+    };
+  }, [countdownStartsAt]);
 
   useEffect(() => {
     if (!running) {
@@ -232,6 +260,12 @@ export function App() {
     if (event.metaKey || event.ctrlKey || event.altKey) {
       return;
     }
+    if (countdown.holding) {
+      if (isTypingKey(event.key)) {
+        event.preventDefault();
+      }
+      return;
+    }
     if (session.typing.finished && isNextSnippetKey(event.key)) {
       event.preventDefault();
       goToNextSnippet();
@@ -306,7 +340,7 @@ export function App() {
         {" · "}
         {snippet.title}
       </p>
-      <p className="stats">
+      <p className={countdown.holding ? "stats stats-countdown" : "stats"}>
         <span className="stat-label">time</span>{" "}
         <span className="stat-value">{stats.elapsedLabel}</span>
         {" · "}
@@ -316,6 +350,7 @@ export function App() {
         <span className="stat-label">accuracy</span>{" "}
         <span className="stat-value">{stats.accuracyLabel}</span>
       </p>
+      <RaceCountdownLine countdown={countdown} />
       <pre
         key={snippet.id}
         className="passage"
@@ -337,7 +372,7 @@ export function App() {
       <RaceStandings rows={others} />
       <RaceResults results={room.results} selfId={connection.selfId} />
       <p className={stats.finished ? "hint result" : "hint"} aria-live="polite">
-        {formatPassageResult(stats.resultLabel)}
+        {countdown.holding ? "wait for the start" : formatPassageResult(stats.resultLabel)}
       </p>
       {stats.finished ? (
         <p className="next-row">

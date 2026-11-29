@@ -60,6 +60,22 @@ body {
   margin: 0 0 1.25rem;
 }
 
+.stats-countdown {
+  margin-bottom: 0.35rem;
+}
+
+.countdown {
+  margin: 0 0 1rem;
+}
+
+.countdown-label {
+  color: var(--dim);
+}
+
+.countdown-value {
+  color: var(--amber);
+}
+
 .stat-label {
   color: var(--dim);
 }
