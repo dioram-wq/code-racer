@@ -18,6 +18,7 @@ import { useRaceProgress } from "./net/use-race-progress.js";
 import { raceCharacters } from "./race-characters.js";
 import { nextCountdownSample, raceCountdown, RaceCountdownLine } from "./race-countdown.js";
 import { adoptRacePassage, racePassageIsOnScreen } from "./race-room.js";
+import { sampleRoomRaceClock, syncRoomRaceClock, type RoomRaceClock } from "./race-room-clock.js";
 import { RaceResults } from "./race-results.js";
 import { RaceStandings } from "./race-standings.js";
 import { RoomJoin } from "./room-join.js";
@@ -33,6 +34,7 @@ import {
   advanceRaceTiming,
   isRaceClockRunning,
   liveRaceStats,
+  liveRaceStatsForElapsed,
   systemRaceClock,
 } from "./race-stats.js";
 
@@ -116,6 +118,8 @@ export function App() {
   const [localError, setLocalError] = useState<string | undefined>(undefined);
   const [request, setRequest] = useState<RoomJoinRequest | undefined>(undefined);
   const [countdownSample, setCountdownSample] = useState(() => Date.now());
+  const [roomClock, setRoomClock] = useState<RoomRaceClock | undefined>(undefined);
+  const [, bumpRoomClock] = useState(0);
   const connection = useRoomConnection(request);
   const { session } = race;
   const progress = useRaceProgress({
@@ -127,8 +131,41 @@ export function App() {
   const joined = connection.phase === "joined";
   const passageLocked = racePassageIsOnScreen(race, room.snippet, joined);
   const adoptedStartsAt = useRef<number | undefined>(undefined);
-  const running = isRaceClockRunning(session.timing);
-  const stats = liveRaceStats(session.timing, session.typing, session.now);
+  const raceSnippet = room.snippet;
+  const raceStartsAt = room.startsAt;
+  const roomRace =
+    joined && raceSnippet !== undefined && raceStartsAt !== undefined
+      ? { startsAt: raceStartsAt, snippetId: raceSnippet.id, code: raceSnippet.code }
+      : undefined;
+  // Freeze a finish in this render, before paint, and keep the same clock
+  // object while the race has not changed so the tick effect stays put.
+  const syncedClock = syncRoomRaceClock(
+    roomClock,
+    roomRace,
+    {
+      snippetId: session.snippet.id,
+      code: session.snippet.code,
+      started: session.typing.started,
+      finished: session.typing.finished,
+    },
+    Date.now(),
+  );
+  if (syncedClock !== roomClock) {
+    setRoomClock(syncedClock);
+  }
+  const roomSample = sampleRoomRaceClock(
+    syncedClock,
+    session.snippet.id,
+    session.snippet.code,
+    Date.now(),
+  );
+  const running = isRaceClockRunning(session.timing) && !roomSample.active;
+  const stats = roomSample.active
+    ? liveRaceStatsForElapsed(roomSample.elapsedMs, session.typing, {
+        running: roomSample.running,
+        finished: roomSample.finished,
+      })
+    : liveRaceStats(session.timing, session.typing, session.now);
   const countdownStartsAt = joined ? room.startsAt : undefined;
   const countdown = raceCountdown(countdownStartsAt, Math.max(countdownSample, Date.now()));
   const snippet = session.snippet;
@@ -143,8 +180,6 @@ export function App() {
     }
   }, [connection.phase]);
 
-  const raceSnippet = room.snippet;
-  const raceStartsAt = room.startsAt;
   useEffect(() => {
     if (!joined) {
       adoptedStartsAt.current = undefined;
@@ -183,6 +218,35 @@ export function App() {
       }
     };
   }, [countdownStartsAt]);
+
+  useEffect(() => {
+    if (syncedClock === undefined || syncedClock.finishedAt !== null) {
+      return;
+    }
+    let intervalId: number | undefined;
+    let timeoutId: number | undefined;
+    const tick = () => {
+      bumpRoomClock((tickCount) => tickCount + 1);
+    };
+    const startTicking = () => {
+      tick();
+      intervalId = window.setInterval(tick, RACE_CLOCK_TICK_MS);
+    };
+    const delay = syncedClock.startsAt - Date.now();
+    if (delay > 0) {
+      timeoutId = window.setTimeout(startTicking, delay);
+    } else {
+      startTicking();
+    }
+    return () => {
+      if (timeoutId !== undefined) {
+        window.clearTimeout(timeoutId);
+      }
+      if (intervalId !== undefined) {
+        window.clearInterval(intervalId);
+      }
+    };
+  }, [syncedClock]);
 
   useEffect(() => {
     if (!running) {

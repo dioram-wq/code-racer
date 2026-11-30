@@ -1,12 +1,14 @@
 import { calculateTypingStats, type TypingState } from "@code-racer/shared";
 
 /**
- * Race clock for the single-player screen.
+ * Race clock for the single-player screen, and the labels for a room race.
  *
  * The typing engine does not keep time. `started` and `finished` say when to
  * start and stop, and the character counts are what `calculateTypingStats`
  * accepts. This module records those two timestamps from an injected clock
- * and formats the live readout. It does not redo the WPM or accuracy math.
+ * and formats the live readout. A room race already knows its elapsed time,
+ * from the server's start, and `liveRaceStatsForElapsed` formats that
+ * reading with the same labels. It does not redo the WPM or accuracy math.
  */
 
 /** Monotonic milliseconds. Tests return a fixed sequence instead of the system clock. */
@@ -94,18 +96,47 @@ export interface LiveRaceStats {
  * race keeps the result it had at the finish.
  */
 export function liveRaceStats(timing: RaceTiming, state: TypingState, now: number): LiveRaceStats {
-  const elapsedMs = elapsedMilliseconds(timing, now);
+  return presentLiveStats(
+    elapsedMilliseconds(timing, now),
+    state,
+    isRaceClockRunning(timing),
+    timing.finishedAt !== null,
+  );
+}
+
+/**
+ * The same readout for an elapsed time some other clock already measured.
+ *
+ * A room race passes the time since the server's start. A reading that is
+ * not a positive finite number is treated as no elapsed time, so a bad
+ * sample does not throw. `finished` stops the result. `running` is cleared
+ * when the result is finished.
+ */
+export function liveRaceStatsForElapsed(
+  elapsedMs: number,
+  state: TypingState,
+  status: { readonly running: boolean; readonly finished: boolean },
+): LiveRaceStats {
+  const elapsed = Number.isFinite(elapsedMs) && elapsedMs > 0 ? elapsedMs : 0;
+  return presentLiveStats(elapsed, state, status.finished ? false : status.running, status.finished);
+}
+
+function presentLiveStats(
+  elapsedMs: number,
+  state: TypingState,
+  running: boolean,
+  finished: boolean,
+): LiveRaceStats {
   const calculated = calculateTypingStats(state.correctCharacters, state.typedCharacters, elapsedMs);
   const elapsedLabel = formatElapsed(elapsedMs);
   const wpmLabel = String(Math.round(calculated.wpm));
   const accuracyLabel = `${Math.round(calculated.accuracy)}%`;
-  const finished = timing.finishedAt !== null;
 
   return {
     elapsedMs,
     wpm: calculated.wpm,
     accuracy: calculated.accuracy,
-    running: isRaceClockRunning(timing),
+    running,
     finished,
     elapsedLabel,
     wpmLabel,
