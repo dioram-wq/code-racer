@@ -11,6 +11,7 @@ import {
   createRaceTiming,
   isRaceClockRunning,
   liveRaceStats,
+  liveRaceStatsForElapsed,
   type RaceClock,
 } from "./race-stats.js";
 
@@ -177,5 +178,41 @@ describe("liveRaceStats", () => {
     expect(stats.accuracyLabel).toBe("100%");
     expect(stats.elapsedLabel).toBe("10.0s");
     expect(stats.resultLabel).toBe("2 wpm · 100% · 10.0s");
+  });
+});
+
+describe("liveRaceStatsForElapsed", () => {
+  it("formats a measured elapsed time and leaves the figure unrounded", () => {
+    const state = typeText(createTypingState("abc"), "abX");
+    const stats = liveRaceStatsForElapsed(1_100, state, { running: true, finished: false });
+
+    expect(stats.running).toBe(true);
+    expect(stats.finished).toBe(false);
+    expect(stats.resultLabel).toBeNull();
+    expect(stats.elapsedMs).toBe(1_100);
+    expect({ wpm: stats.wpm, accuracy: stats.accuracy }).toEqual(
+      calculateTypingStats(state.correctCharacters, state.typedCharacters, 1_100),
+    );
+    expect(stats.wpmLabel).toBe("22");
+    expect(stats.accuracyLabel).toBe("67%");
+    expect(stats.elapsedLabel).toBe("1.1s");
+  });
+
+  it("treats a bad elapsed time as no time, and stops the result when finished", () => {
+    const state = typeText(createTypingState("ab"), "ab");
+    const open = liveRaceStatsForElapsed(Number.NaN, state, { running: true, finished: false });
+    const done = liveRaceStatsForElapsed(0, state, { running: true, finished: true });
+
+    expect(open).toMatchObject({
+      elapsedMs: 0,
+      wpm: 0,
+      running: true,
+      finished: false,
+      resultLabel: null,
+    });
+    expect(done.running).toBe(false);
+    expect(done.finished).toBe(true);
+    expect(done.elapsedLabel).toBe("0.0s");
+    expect(done.resultLabel).toBe("0 wpm · 100% · 0.0s");
   });
 });
