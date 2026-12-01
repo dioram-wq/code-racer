@@ -1,0 +1,201 @@
+/**
+ * Best words per minute for each language on the single-player screen.
+ *
+ * The figure is the same rounded words per minute the result line shows.
+ * A faster finish replaces the stored best. A tie, or a slower finish,
+ * leaves it. The value is one JSON object in local storage, keyed by
+ * catalog language. An empty or unreadable value is no bests yet. This
+ * module does not read the clock, and a room race is not recorded here.
+ */
+
+import { LANGUAGES, type Language } from "@code-racer/shared";
+
+/**
+ * Storage key. The suffix is the shape: language names to non-negative
+ * integer words per minute. A later shape can use a new key.
+ */
+export const PERSONAL_BESTS_KEY = "code-racer.personal-bests.v1";
+
+/** The slice of local storage this module reads and writes. */
+export interface PersonalBestStore {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** Rounded words per minute already saved for a language. Absent means none. */
+export type PersonalBests = Readonly<Partial<Record<Language, number>>>;
+
+/** What the result line should say for one single-player finish. */
+export interface PersonalBestOutcome {
+  readonly language: Language;
+  /** Rounded words per minute. The saved best, which may be this finish. */
+  readonly wpm: number;
+  /** True when this finish wrote a faster best, including the first one. */
+  readonly isNewBest: boolean;
+  readonly bests: PersonalBests;
+}
+
+/**
+ * Read bests from a stored JSON string.
+ *
+ * `null`, blank text, and JSON that is not an object are no bests. A value
+ * that is not a non-negative integer, and a key that is not a catalog
+ * language, are dropped. The other languages are kept.
+ */
+export function parsePersonalBests(raw: string | null): PersonalBests {
+  if (raw === null || raw.trim() === "") {
+    return {};
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return {};
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return {};
+  }
+  const record = parsed as Record<string, unknown>;
+  const bests: Partial<Record<Language, number>> = {};
+  for (const language of LANGUAGES) {
+    const wpm = record[language];
+    if (isStoredWpm(wpm)) {
+      bests[language] = wpm;
+    }
+  }
+  return bests;
+}
+
+/** JSON for `bests`, with languages in catalog order. */
+export function serializePersonalBests(bests: PersonalBests): string {
+  const ordered: Partial<Record<Language, number>> = {};
+  for (const language of LANGUAGES) {
+    const wpm = bests[language];
+    if (wpm !== undefined && isStoredWpm(wpm)) {
+      ordered[language] = wpm;
+    }
+  }
+  return JSON.stringify(ordered);
+}
+
+/**
+ * Compare `wpm` with the best saved for `language`.
+ *
+ * `wpm` is rounded the same way as the result line. A non-finite or negative
+ * number is ignored. The returned bests are a new object only when this
+ * finish is faster. The input is left as it was.
+ */
+export function recordPersonalBest(
+  bests: PersonalBests,
+  language: Language,
+  wpm: number,
+): PersonalBestOutcome | undefined {
+  const rounded = roundPersonalBestWpm(wpm);
+  if (rounded === undefined) {
+    return undefined;
+  }
+  const previous = bests[language];
+  if (previous === undefined || rounded > previous) {
+    return {
+      language,
+      wpm: rounded,
+      isNewBest: true,
+      bests: { ...bests, [language]: rounded },
+    };
+  }
+  return { language, wpm: previous, isNewBest: false, bests };
+}
+
+/**
+ * `new best · typescript · 48 wpm`, or `best · typescript · 52 wpm`.
+ *
+ * The second form is the stored best when this finish did not beat it.
+ */
+export function formatPersonalBest(
+  outcome: Pick<PersonalBestOutcome, "language" | "wpm" | "isNewBest">,
+): string {
+  const label = outcome.isNewBest ? "new best" : "best";
+  return `${label} · ${outcome.language} · ${outcome.wpm} wpm`;
+}
+
+/** Bests in `store`, or none when the read throws or the value is unusable. */
+export function loadPersonalBests(store: PersonalBestStore): PersonalBests {
+  try {
+    return parsePersonalBests(store.getItem(PERSONAL_BESTS_KEY));
+  } catch {
+    return {};
+  }
+}
+
+/** Replace the stored JSON with `bests`. */
+export function savePersonalBests(store: PersonalBestStore, bests: PersonalBests): void {
+  store.setItem(PERSONAL_BESTS_KEY, serializePersonalBests(bests));
+}
+
+/**
+ * Save a faster finish and remember the decision for `finishId`.
+ *
+ * The same id returns the first decision, so a second call after the write
+ * still counts as a new best. A write that throws is not remembered, and the
+ * outcome is still returned. A slower finish does not write.
+ */
+export function commitPersonalBest(
+  store: PersonalBestStore,
+  language: Language,
+  wpm: number,
+  finishId: string,
+  memory: Map<string, PersonalBestOutcome>,
+): PersonalBestOutcome | undefined {
+  const cached = memory.get(finishId);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const outcome = recordPersonalBest(loadPersonalBests(store), language, wpm);
+  if (outcome === undefined) {
+    return undefined;
+  }
+  if (outcome.isNewBest) {
+    try {
+      savePersonalBests(store, outcome.bests);
+    } catch {
+      return outcome;
+    }
+  }
+  memory.set(finishId, outcome);
+  return outcome;
+}
+
+/**
+ * The line under a finished single-player result.
+ *
+ * Renders nothing when this finish has no outcome, including a room race.
+ */
+export function PersonalBestLine({
+  outcome,
+}: {
+  readonly outcome: PersonalBestOutcome | undefined;
+}) {
+  if (outcome === undefined) {
+    return null;
+  }
+  return (
+    <p className="best" data-new-best={outcome.isNewBest ? "true" : "false"} aria-live="polite">
+      {formatPersonalBest(outcome)}
+    </p>
+  );
+}
+
+function roundPersonalBestWpm(wpm: number): number | undefined {
+  if (!Number.isFinite(wpm) || wpm < 0) {
+    return undefined;
+  }
+  const rounded = Math.round(wpm);
+  if (!isStoredWpm(rounded)) {
+    return undefined;
+  }
+  return rounded;
+}
+
+function isStoredWpm(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}

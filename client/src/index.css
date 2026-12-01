@@ -244,6 +244,15 @@ body {
   color: var(--text);
 }
 
+.best {
+  margin: 0.35rem 0 0;
+  color: var(--dim);
+}
+
+.best[data-new-best="true"] {
+  color: var(--amber);
+}
+
 .next-row {
   display: flex;
   flex-wrap: wrap;

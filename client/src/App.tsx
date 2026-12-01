@@ -29,6 +29,12 @@ import {
   type LanguagePassage,
   type RaceLanguage,
 } from "./race-language.js";
+import {
+  commitPersonalBest,
+  PersonalBestLine,
+  type PersonalBestOutcome,
+  type PersonalBestStore,
+} from "./personal-bests.js";
 import { formatPassageResult, isNextSnippetKey, openPassage } from "./race-passage.js";
 import {
   advanceRaceTiming,
@@ -120,6 +126,10 @@ export function App() {
   const [countdownSample, setCountdownSample] = useState(() => Date.now());
   const [roomClock, setRoomClock] = useState<RoomRaceClock | undefined>(undefined);
   const [, bumpRoomClock] = useState(0);
+  const [bestNote, setBestNote] = useState<
+    { readonly finishId: string; readonly outcome: PersonalBestOutcome } | undefined
+  >(undefined);
+  const bestDecisions = useRef(new Map<string, PersonalBestOutcome>());
   const connection = useRoomConnection(request);
   const { session } = race;
   const progress = useRaceProgress({
@@ -268,6 +278,47 @@ export function App() {
       window.clearInterval(id);
     };
   }, [running]);
+
+  // The single-player clock owns this finish. A room race is scored on the
+  // server clock and does not change the saved bests.
+  const finishId =
+    stats.finished && !roomSample.active && session.timing.finishedAt !== null
+      ? `${snippet.id}:${session.timing.finishedAt}`
+      : undefined;
+  const personalBest =
+    bestNote !== undefined && bestNote.finishId === finishId ? bestNote.outcome : undefined;
+
+  useEffect(() => {
+    if (finishId === undefined) {
+      return;
+    }
+    let store: PersonalBestStore;
+    try {
+      store = window.localStorage;
+    } catch {
+      return;
+    }
+    const outcome = commitPersonalBest(
+      store,
+      snippet.language,
+      stats.wpm,
+      finishId,
+      bestDecisions.current,
+    );
+    if (outcome === undefined) {
+      return;
+    }
+    setBestNote((current) => {
+      if (
+        current?.finishId === finishId &&
+        current.outcome.wpm === outcome.wpm &&
+        current.outcome.isNewBest === outcome.isNewBest
+      ) {
+        return current;
+      }
+      return { finishId, outcome };
+    });
+  }, [finishId, snippet.language, stats.wpm]);
 
   function goToNextSnippet() {
     setRace((current) =>
@@ -438,6 +489,7 @@ export function App() {
       <p className={stats.finished ? "hint result" : "hint"} aria-live="polite">
         {countdown.holding ? "wait for the start" : formatPassageResult(stats.resultLabel)}
       </p>
+      <PersonalBestLine outcome={personalBest} />
       {stats.finished ? (
         <p className="next-row">
           <button
