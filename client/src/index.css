@@ -244,6 +244,11 @@ body {
   color: var(--text);
 }
 
+.misses {
+  margin: 0.35rem 0 0;
+  color: var(--text);
+}
+
 .best {
   margin: 0.35rem 0 0;
   color: var(--dim);

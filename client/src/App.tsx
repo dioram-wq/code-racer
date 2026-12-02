@@ -35,6 +35,7 @@ import {
   type PersonalBestOutcome,
   type PersonalBestStore,
 } from "./personal-bests.js";
+import { MissedCharacters } from "./race-misses.js";
 import { formatPassageResult, isNextSnippetKey, openPassage } from "./race-passage.js";
 import {
   advanceRaceTiming,
@@ -489,6 +490,9 @@ export function App() {
       <p className={stats.finished ? "hint result" : "hint"} aria-live="polite">
         {countdown.holding ? "wait for the start" : formatPassageResult(stats.resultLabel)}
       </p>
+      <MissedCharacters
+        misses={stats.finished && !roomSample.active ? session.typing.misses : undefined}
+      />
       <PersonalBestLine outcome={personalBest} />
       {stats.finished ? (
         <p className="next-row">

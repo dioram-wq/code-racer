@@ -22,6 +22,7 @@ describe("createTypingState", () => {
       errorCount: 0,
       correctCharacters: 0,
       typedCharacters: 0,
+      misses: [],
       started: false,
       finished: false,
     });

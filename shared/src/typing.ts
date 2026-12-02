@@ -9,8 +9,10 @@
  *
  * The engine does not keep a clock. `correctCharacters` and `typedCharacters`
  * are the buffer after backspaces, which is what `calculateWpm` and
- * `calculateAccuracy` accept. `started` and `finished` tell the caller when
- * to start and stop that clock.
+ * `calculateAccuracy` accept. `misses` is the other record: each incorrect
+ * insertion stays, including one later deleted with backspace, so a finished
+ * passage still knows which expected characters were mistyped. `started` and
+ * `finished` tell the caller when to start and stop that clock.
  */
 
 /** Whether the character at one index matches the target. */
@@ -22,6 +24,29 @@ export interface TypedCharacter {
   readonly actual: string;
   readonly correctness: CharacterCorrectness;
 }
+
+/**
+ * One incorrect insertion.
+ *
+ * `expected` is the target character at that index. `actual` is what was
+ * typed instead. A later backspace does not drop this record.
+ */
+export interface CharacterMiss {
+  readonly expected: string;
+  readonly actual: string;
+}
+
+/** One expected character and how many times it was mistyped. */
+export interface MissedCharacter {
+  readonly expected: string;
+  readonly count: number;
+}
+
+/**
+ * How many expected characters `topMissedCharacters` returns when no limit
+ * is passed. The single-player result readout uses this.
+ */
+export const TOP_MISSED_CHARACTERS = 5;
 
 /**
  * Immutable snapshot of a race. Functions in this module return a new value
@@ -48,6 +73,13 @@ export interface TypingState {
    */
   readonly typedCharacters: number;
   /**
+   * Incorrect insertions, in the order they were typed. Backspace removes
+   * the character from the buffer and from `errorCount`, but not from this
+   * list. A correct insertion is not recorded. Keystrokes the engine ignores
+   * are not recorded either.
+   */
+  readonly misses: readonly CharacterMiss[];
+  /**
    * True after the first inserted character, and still true if that character
    * is later deleted. Backspace on an empty buffer does not start the race.
    */
@@ -64,35 +96,40 @@ export function createTypingState(target: string): TypingState {
   if (typeof target !== "string" || target.length === 0) {
     throw new RangeError("target must be a non-empty string");
   }
-  return derive(target, "", false);
+  return derive(target, "", false, []);
 }
 
 /**
  * Append one character. `character` is one UTF-16 code unit, which covers
  * the newlines and indentation in the snippet catalog.
  *
+ * An incorrect character is appended to the miss log. A correct one is not.
  * Returns the same state when the race is already finished or the buffer is
- * already as long as the target.
+ * already as long as the target. Those ignored keystrokes are not misses.
  */
 export function typeCharacter(state: TypingState, character: string): TypingState {
   assertSingleCharacter(character);
   if (state.typed.length >= state.target.length) {
     return state;
   }
-  return derive(state.target, state.typed + character, true);
+  const expected = state.target.charAt(state.typed.length);
+  const misses =
+    character === expected ? state.misses : [...state.misses, { expected, actual: character }];
+  return derive(state.target, state.typed + character, true, misses);
 }
 
 /**
  * Delete the character before the cursor.
  *
- * Returns the same state at the start of the buffer, and after the race has
- * finished.
+ * The character leaves the buffer, so `errorCount` can fall, but it stays
+ * in the miss log. A corrected mistake still counts as mistyped. Returns
+ * the same state at the start of the buffer, and after the race has finished.
  */
 export function backspace(state: TypingState): TypingState {
   if (state.finished || state.typed.length === 0) {
     return state;
   }
-  return derive(state.target, state.typed.slice(0, -1), state.started);
+  return derive(state.target, state.typed.slice(0, -1), state.started, state.misses);
 }
 
 /**
@@ -116,7 +153,52 @@ export function typeText(state: TypingState, text: string): TypingState {
   return next;
 }
 
-function derive(target: string, typed: string, started: boolean): TypingState {
+/**
+ * Rank expected characters by how often they were mistyped.
+ *
+ * Each entry counts once for its `expected` character. A mistake that was
+ * backspaced and then corrected still counts, because backspace leaves it
+ * in the miss log, and typing that expected character wrong again counts
+ * again. A correct insertion is not a miss. Ties keep the order of the
+ * first miss. The result is at most `limit` rows, most misses first. An
+ * empty list is a clean run. `limit` defaults to {@link TOP_MISSED_CHARACTERS}.
+ */
+export function topMissedCharacters(
+  misses: readonly Pick<CharacterMiss, "expected">[],
+  limit = TOP_MISSED_CHARACTERS,
+): readonly MissedCharacter[] {
+  if (!Number.isSafeInteger(limit) || limit < 1) {
+    throw new RangeError("limit must be a positive integer");
+  }
+
+  const tallies = new Map<string, { count: number; firstIndex: number }>();
+  for (let index = 0; index < misses.length; index += 1) {
+    const miss = misses[index];
+    if (miss === undefined) {
+      continue;
+    }
+    const tally = tallies.get(miss.expected);
+    if (tally === undefined) {
+      tallies.set(miss.expected, { count: 1, firstIndex: index });
+      continue;
+    }
+    tallies.set(miss.expected, { count: tally.count + 1, firstIndex: tally.firstIndex });
+  }
+
+  const ranked: { expected: string; count: number; firstIndex: number }[] = [];
+  for (const [expected, tally] of tallies) {
+    ranked.push({ expected, count: tally.count, firstIndex: tally.firstIndex });
+  }
+  ranked.sort((left, right) => right.count - left.count || left.firstIndex - right.firstIndex);
+  return ranked.slice(0, limit).map((row) => ({ expected: row.expected, count: row.count }));
+}
+
+function derive(
+  target: string,
+  typed: string,
+  started: boolean,
+  misses: readonly CharacterMiss[],
+): TypingState {
   const characters: TypedCharacter[] = [];
   let correctCharacters = 0;
 
@@ -138,6 +220,7 @@ function derive(target: string, typed: string, started: boolean): TypingState {
     errorCount: typed.length - correctCharacters,
     correctCharacters,
     typedCharacters: typed.length,
+    misses,
     started,
     finished: typed === target,
   };

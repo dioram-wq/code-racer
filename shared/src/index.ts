@@ -13,8 +13,21 @@ export {
   calculateWpm,
 } from "./stats.js";
 export type { TypingStats } from "./stats.js";
-export { backspace, createTypingState, typeCharacter, typeText } from "./typing.js";
-export type { CharacterCorrectness, TypedCharacter, TypingState } from "./typing.js";
+export {
+  TOP_MISSED_CHARACTERS,
+  backspace,
+  createTypingState,
+  topMissedCharacters,
+  typeCharacter,
+  typeText,
+} from "./typing.js";
+export type {
+  CharacterCorrectness,
+  CharacterMiss,
+  MissedCharacter,
+  TypedCharacter,
+  TypingState,
+} from "./typing.js";
 export {
   MAX_PLAYER_ID_LENGTH,
   MAX_PLAYER_NAME_LENGTH,
