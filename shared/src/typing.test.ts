@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   CHARACTERS_PER_WORD,
+  TOP_MISSED_CHARACTERS,
   backspace,
   calculateAccuracy,
   calculateTypingStats,
   calculateWpm,
   createTypingState,
   getSnippet,
+  topMissedCharacters,
   typeCharacter,
   typeText,
 } from "./index.js";
@@ -310,5 +312,218 @@ describe("stats calculators", () => {
       wpm: snippet.code.length / CHARACTERS_PER_WORD,
       accuracy: 100,
     });
+  });
+});
+
+describe("topMissedCharacters", () => {
+  it("returns nothing when nothing was mistyped", () => {
+    expect(topMissedCharacters([])).toEqual([]);
+
+    const clean = typeText(createTypingState("a b\n\tc"), "a b\n\tc");
+    expect(clean.finished).toBe(true);
+    expect(clean.misses).toEqual([]);
+    expect(topMissedCharacters(clean.misses)).toEqual([]);
+  });
+
+  it("counts each expected character, most misses first", () => {
+    const misses = [
+      { expected: ";" },
+      { expected: " " },
+      { expected: ";" },
+      { expected: "a" },
+      { expected: ";" },
+      { expected: " " },
+    ];
+
+    expect(topMissedCharacters(misses)).toEqual([
+      { expected: ";", count: 3 },
+      { expected: " ", count: 2 },
+      { expected: "a", count: 1 },
+    ]);
+    expect(misses).toEqual([
+      { expected: ";" },
+      { expected: " " },
+      { expected: ";" },
+      { expected: "a" },
+      { expected: ";" },
+      { expected: " " },
+    ]);
+  });
+
+  it("keeps the first miss ahead when the counts tie, including at the cutoff", () => {
+    expect(
+      topMissedCharacters([
+        { expected: "b" },
+        { expected: "a" },
+        { expected: "a" },
+        { expected: "b" },
+      ]),
+    ).toEqual([
+      { expected: "b", count: 2 },
+      { expected: "a", count: 2 },
+    ]);
+
+    const misses = [
+      { expected: "z" },
+      { expected: "z" },
+      { expected: "a" },
+      { expected: "b" },
+      { expected: "c" },
+      { expected: "d" },
+      { expected: "e" },
+    ];
+    expect(topMissedCharacters(misses)).toEqual([
+      { expected: "z", count: 2 },
+      { expected: "a", count: 1 },
+      { expected: "b", count: 1 },
+      { expected: "c", count: 1 },
+      { expected: "d", count: 1 },
+    ]);
+    expect(topMissedCharacters(misses, 3)).toEqual([
+      { expected: "z", count: 2 },
+      { expected: "a", count: 1 },
+      { expected: "b", count: 1 },
+    ]);
+  });
+
+  it("treats space, newline, and tab as different expected characters", () => {
+    expect(
+      topMissedCharacters([
+        { expected: " " },
+        { expected: "\n" },
+        { expected: "\t" },
+        { expected: " " },
+      ]),
+    ).toEqual([
+      { expected: " ", count: 2 },
+      { expected: "\n", count: 1 },
+      { expected: "\t", count: 1 },
+    ]);
+  });
+
+  it("defaults to five rows and rejects a limit that is not a positive integer", () => {
+    const misses = ["a", "b", "c", "d", "e", "f"].map((expected) => ({ expected }));
+
+    expect(topMissedCharacters(misses)).toHaveLength(TOP_MISSED_CHARACTERS);
+    expect(topMissedCharacters(misses).map((row) => row.expected)).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+    ]);
+    expect(topMissedCharacters(misses, 1)).toEqual([{ expected: "a", count: 1 }]);
+    expect(topMissedCharacters(misses, undefined)).toHaveLength(TOP_MISSED_CHARACTERS);
+    expect(() => topMissedCharacters(misses, 0)).toThrow(RangeError);
+    expect(() => topMissedCharacters(misses, -1)).toThrow(RangeError);
+    expect(() => topMissedCharacters(misses, 1.5)).toThrow(RangeError);
+    expect(() => topMissedCharacters([], Number.NaN)).toThrow(RangeError);
+    expect(() => topMissedCharacters([], Number.POSITIVE_INFINITY)).toThrow(RangeError);
+  });
+});
+
+describe("miss log", () => {
+  it("counts a mistake that is still in the buffer, and not a later match", () => {
+    const state = typeText(createTypingState("abcd"), "abXd");
+
+    expect(state.finished).toBe(false);
+    expect(state.misses).toEqual([{ expected: "c", actual: "X" }]);
+    expect(topMissedCharacters(state.misses)).toEqual([{ expected: "c", count: 1 }]);
+  });
+
+  it("counts the same expected character at two indexes as one row", () => {
+    const state = typeText(createTypingState("hello"), "heXXo");
+
+    expect(state.misses).toEqual([
+      { expected: "l", actual: "X" },
+      { expected: "l", actual: "X" },
+    ]);
+    expect(topMissedCharacters(state.misses)).toEqual([{ expected: "l", count: 2 }]);
+  });
+
+  it("keeps a backspaced mistake, and counts a second attempt", () => {
+    let state = typeText(createTypingState("cat"), "cX");
+    expect(state.misses).toEqual([{ expected: "a", actual: "X" }]);
+    const logged = state.misses;
+
+    state = backspace(state);
+    expect(state.typed).toBe("c");
+    expect(state.errorCount).toBe(0);
+    expect(state.misses).toBe(logged);
+
+    state = typeCharacter(state, "Y");
+    expect(state.misses).toEqual([
+      { expected: "a", actual: "X" },
+      { expected: "a", actual: "Y" },
+    ]);
+
+    state = typeCharacter(backspace(state), "a");
+    const corrected = state.misses;
+    state = typeCharacter(state, "t");
+
+    expect(state.finished).toBe(true);
+    expect(state.errorCount).toBe(0);
+    expect(state.correctCharacters).toBe(3);
+    expect(state.misses).toBe(corrected);
+    expect(topMissedCharacters(state.misses)).toEqual([{ expected: "a", count: 2 }]);
+  });
+
+  it("does not record a correct character, including one that is deleted", () => {
+    let state = typeCharacter(createTypingState("ab"), "a");
+    expect(state.misses).toEqual([]);
+
+    state = backspace(state);
+    expect(state.typed).toBe("");
+    expect(state.misses).toEqual([]);
+
+    state = typeText(state, "ab");
+    expect(state.finished).toBe(true);
+    expect(state.misses).toEqual([]);
+    expect(topMissedCharacters(state.misses)).toEqual([]);
+  });
+
+  it("keeps the same miss list when the next character is correct", () => {
+    const wrong = typeCharacter(createTypingState("ab"), "x");
+    const fixed = typeCharacter(backspace(wrong), "a");
+    const done = typeCharacter(fixed, "b");
+
+    expect(fixed.misses).toBe(wrong.misses);
+    expect(done.finished).toBe(true);
+    expect(done.misses).toBe(wrong.misses);
+    expect(topMissedCharacters(done.misses)).toEqual([{ expected: "a", count: 1 }]);
+  });
+
+  it("records a space, a newline, and a tab that were typed wrong", () => {
+    let state = createTypingState(" \n\t");
+    state = typeCharacter(backspace(typeCharacter(state, "x")), " ");
+    state = typeCharacter(backspace(typeCharacter(state, "x")), "\n");
+    state = typeCharacter(backspace(typeCharacter(state, " ")), "\t");
+
+    expect(state.finished).toBe(true);
+    expect(state.misses).toEqual([
+      { expected: " ", actual: "x" },
+      { expected: "\n", actual: "x" },
+      { expected: "\t", actual: " " },
+    ]);
+    expect(topMissedCharacters(state.misses)).toEqual([
+      { expected: " ", count: 1 },
+      { expected: "\n", count: 1 },
+      { expected: "\t", count: 1 },
+    ]);
+  });
+
+  it("does not record a keystroke the engine ignores", () => {
+    let state = typeText(createTypingState("ab"), "aX");
+    expect(state.misses).toEqual([{ expected: "b", actual: "X" }]);
+    expect(typeCharacter(state, "q")).toBe(state);
+
+    state = typeCharacter(backspace(state), "b");
+    expect(state.finished).toBe(true);
+    const logged = state.misses;
+
+    expect(typeText(state, "ZZ")).toBe(state);
+    expect(backspace(state)).toBe(state);
+    expect(state.misses).toBe(logged);
+    expect(topMissedCharacters(state.misses)).toEqual([{ expected: "b", count: 1 }]);
   });
 });
