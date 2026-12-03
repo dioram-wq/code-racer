@@ -240,6 +240,10 @@ body {
   color: var(--dim);
 }
 
+.shortcut-hint {
+  margin-top: 0.35rem;
+}
+
 .hint.result {
   color: var(--text);
 }

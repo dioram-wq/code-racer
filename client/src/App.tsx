@@ -16,6 +16,11 @@ import {
 import { useRoomConnection, type RoomJoinRequest } from "./net/use-room-connection.js";
 import { useRaceProgress } from "./net/use-race-progress.js";
 import { raceCharacters } from "./race-characters.js";
+import {
+  applySinglePlayerPassageAction,
+  SINGLE_PLAYER_SHORTCUT_HINT,
+  singlePlayerPassageAction,
+} from "./race-controls.js";
 import { nextCountdownSample, raceCountdown, RaceCountdownLine } from "./race-countdown.js";
 import { adoptRacePassage, racePassageIsOnScreen } from "./race-room.js";
 import { sampleRoomRaceClock, syncRoomRaceClock, type RoomRaceClock } from "./race-room-clock.js";
@@ -373,6 +378,20 @@ export function App() {
     ) {
       return;
     }
+    const passageAction = singlePlayerPassageAction({
+      key: event.key,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      altKey: event.altKey,
+      shiftKey: event.shiftKey,
+      repeat: event.repeat,
+      inRoom: joined,
+    });
+    if (passageAction !== undefined) {
+      event.preventDefault();
+      setRace((current) => applySinglePlayerPassageAction(current, passageAction));
+      return;
+    }
     if (event.metaKey || event.ctrlKey || event.altKey) {
       return;
     }
@@ -508,6 +527,11 @@ export function App() {
           <span className="hint">enter or tab</span>
         </p>
       ) : null}
+      {joined ? null : (
+        <p className="hint shortcut-hint" aria-keyshortcuts="Escape Control+Enter Meta+Enter">
+          {SINGLE_PLAYER_SHORTCUT_HINT}
+        </p>
+      )}
     </main>
   );
 }
