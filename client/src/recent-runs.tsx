@@ -5,7 +5,9 @@
  * rounded accuracy, and the wall-clock time the finish was saved. The list
  * is chronological, oldest first, and only the last ten are kept. A room
  * race is not an entry. An empty or unreadable stored value is no runs yet.
- * This module does not read the race clock.
+ * When runs are stored, the screen shows their average words per minute,
+ * average accuracy, and best words per minute. This module does not read
+ * the race clock.
  */
 
 import { isLanguage, type Language } from "@code-racer/shared";
@@ -210,6 +212,55 @@ export function commitRecentRun(
 }
 
 /**
+ * Average words per minute, average accuracy, and the best words per minute
+ * across the stored finishes.
+ *
+ * Averages are rounded to the nearest integer. The best is the highest
+ * stored words per minute, already an integer on a saved run.
+ */
+export interface RecentRunSummary {
+  readonly averageWpm: number;
+  readonly averageAccuracy: number;
+  readonly bestWpm: number;
+}
+
+/**
+ * Summarize `runs`.
+ *
+ * An empty list has no summary. Each average is the arithmetic mean of the
+ * stored figures, rounded to the nearest integer. A mean that lands on a
+ * half rounds away from zero. The best is the highest stored words per
+ * minute. `runs` is left unchanged.
+ */
+export function summarizeRecentRuns(runs: readonly RecentRun[]): RecentRunSummary | undefined {
+  const first = runs[0];
+  if (first === undefined) {
+    return undefined;
+  }
+  let wpmTotal = 0;
+  let accuracyTotal = 0;
+  let bestWpm = first.wpm;
+  for (const run of runs) {
+    wpmTotal += run.wpm;
+    accuracyTotal += run.accuracy;
+    if (run.wpm > bestWpm) {
+      bestWpm = run.wpm;
+    }
+  }
+  const count = runs.length;
+  return {
+    averageWpm: Math.round(wpmTotal / count),
+    averageAccuracy: Math.round(accuracyTotal / count),
+    bestWpm,
+  };
+}
+
+/** `avg 48 wpm · avg 96% · best 62 wpm`. */
+export function formatRecentRunSummary(summary: RecentRunSummary): string {
+  return `avg ${summary.averageWpm} wpm · avg ${summary.averageAccuracy}% · best ${summary.bestWpm} wpm`;
+}
+
+/**
  * `typescript · 48 wpm · 96% · 12-05 02:47z`.
  *
  * The time is UTC, month, day, hour, and minute.
@@ -231,26 +282,31 @@ export function formatRecentRunTimestamp(timestamp: number): string {
 /**
  * The recent-run list on the single-player screen.
  *
- * Newest finish first. An empty list says none yet.
+ * Newest finish first. An empty list says none yet and shows no summary.
+ * Otherwise the averages and the best sit above the rows.
  */
 export function RecentRuns({ runs }: { readonly runs: readonly RecentRun[] }) {
   const newestFirst = [...runs].reverse();
+  const summary = summarizeRecentRuns(runs);
   return (
     <section className="recent" aria-label="Recent runs">
       <p className="recent-label">recent</p>
-      {newestFirst.length === 0 ? (
+      {summary === undefined ? (
         <p className="recent-empty">none yet</p>
       ) : (
-        <ol className="recent-list">
-          {newestFirst.map((run) => (
-            <li key={run.id} className="recent-run">
-              <span className="recent-mark" aria-hidden="true">
-                {"> "}
-              </span>
-              {formatRecentRun(run)}
-            </li>
-          ))}
-        </ol>
+        <>
+          <p className="recent-summary">{formatRecentRunSummary(summary)}</p>
+          <ol className="recent-list">
+            {newestFirst.map((run) => (
+              <li key={run.id} className="recent-run">
+                <span className="recent-mark" aria-hidden="true">
+                  {"> "}
+                </span>
+                {formatRecentRun(run)}
+              </li>
+            ))}
+          </ol>
+        </>
       )}
     </section>
   );

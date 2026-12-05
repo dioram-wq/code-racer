@@ -381,13 +381,23 @@ body {
 }
 
 .recent-label,
-.recent-empty {
+.recent-empty,
+.recent-summary {
   margin: 0;
+}
+
+.recent-label,
+.recent-empty {
   color: var(--dim);
 }
 
-.recent-empty {
+.recent-empty,
+.recent-summary {
   margin-top: 0.35rem;
+}
+
+.recent-summary {
+  color: var(--text);
 }
 
 .recent-list {
