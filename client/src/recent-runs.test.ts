@@ -1,0 +1,387 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import {
+  appendRecentRun,
+  commitRecentRun,
+  formatRecentRun,
+  formatRecentRunTimestamp,
+  loadRecentRuns,
+  parseRecentRuns,
+  RECENT_RUNS_KEY,
+  RECENT_RUNS_LIMIT,
+  RecentRuns,
+  recentRunFromFinish,
+  serializeRecentRuns,
+  singlePlayerFinishId,
+  type RecentRun,
+  type RecentRunClock,
+  type RecentRunStore,
+} from "./recent-runs.js";
+
+function memoryStore(initial: string | null): RecentRunStore & {
+  value(): string | null;
+  writes(): number;
+} {
+  let raw = initial;
+  let writes = 0;
+  return {
+    value() {
+      return raw;
+    },
+    writes() {
+      return writes;
+    },
+    getItem(key) {
+      if (key !== RECENT_RUNS_KEY) {
+        throw new Error(`unexpected key ${key}`);
+      }
+      return raw;
+    },
+    setItem(key, value) {
+      if (key !== RECENT_RUNS_KEY) {
+        throw new Error(`unexpected key ${key}`);
+      }
+      writes += 1;
+      raw = value;
+    },
+  };
+}
+
+function storedRun(index: number): RecentRun {
+  return {
+    id: `finish-${index}`,
+    language: index % 2 === 0 ? "typescript" : "python",
+    wpm: index,
+    accuracy: 100,
+    timestamp: 1_700_000_000_000 + index,
+  };
+}
+
+describe("singlePlayerFinishId", () => {
+  it("names a finished single-player passage", () => {
+    expect(singlePlayerFinishId(true, false, "ts-clamp", 10)).toBe("ts-clamp:10");
+    expect(singlePlayerFinishId(true, false, "ts-clamp", 0)).toBe("ts-clamp:0");
+  });
+
+  it("ignores a room race and a passage that is still open", () => {
+    expect(singlePlayerFinishId(true, true, "ts-clamp", 10)).toBeUndefined();
+    expect(singlePlayerFinishId(false, false, "ts-clamp", 10)).toBeUndefined();
+    expect(singlePlayerFinishId(true, false, "ts-clamp", null)).toBeUndefined();
+    expect(singlePlayerFinishId(false, true, "ts-clamp", null)).toBeUndefined();
+  });
+});
+
+describe("parseRecentRuns", () => {
+  it("treats missing and unreadable storage as no runs", () => {
+    expect(parseRecentRuns(null)).toEqual([]);
+    expect(parseRecentRuns("")).toEqual([]);
+    expect(parseRecentRuns("   ")).toEqual([]);
+    for (const raw of ["nope", "{", "null", "{}", "42", '"typescript"', "[]"]) {
+      expect(parseRecentRuns(raw)).toEqual([]);
+    }
+  });
+
+  it("drops corrupt entries and keeps a valid finish", () => {
+    const good = {
+      id: "ts-clamp:10",
+      language: "typescript",
+      wpm: 48,
+      accuracy: 96,
+      timestamp: 1_700_000_000_000,
+      extra: true,
+    };
+    const raw = JSON.stringify([
+      null,
+      "nope",
+      { ...good, language: "cobol" },
+      { ...good, wpm: -1 },
+      { ...good, wpm: 12.5 },
+      { ...good, accuracy: 101 },
+      { ...good, accuracy: -1 },
+      { ...good, timestamp: 1.5 },
+      { ...good, timestamp: -1 },
+      { ...good, id: "" },
+      { ...good, id: "  padded" },
+      good,
+    ]);
+
+    expect(parseRecentRuns(raw)).toEqual([
+      {
+        id: "ts-clamp:10",
+        language: "typescript",
+        wpm: 48,
+        accuracy: 96,
+        timestamp: 1_700_000_000_000,
+      },
+    ]);
+    expect(parseRecentRuns(` \n${raw} `)).toEqual(parseRecentRuns(raw));
+  });
+
+  it("keeps the last ten valid finishes and drops a repeated id", () => {
+    const runs = Array.from({ length: 12 }, (_, index) => storedRun(index));
+    const withRepeat = [...runs, { ...storedRun(99), id: "finish-11" }, { note: true }];
+    const parsed = parseRecentRuns(JSON.stringify(withRepeat));
+
+    expect(parsed).toHaveLength(RECENT_RUNS_LIMIT);
+    expect(parsed[0]?.id).toBe("finish-2");
+    expect(parsed[RECENT_RUNS_LIMIT - 1]?.id).toBe("finish-11");
+    expect(parsed.filter((run) => run.id === "finish-11")).toHaveLength(1);
+    expect(parsed.some((run) => run.wpm === 99)).toBe(false);
+    expect(serializeRecentRuns(parsed)).toBe(JSON.stringify(parsed));
+  });
+});
+
+describe("appendRecentRun", () => {
+  it("appends a finish and leaves the previous list unchanged", () => {
+    const runs = [storedRun(0)];
+    const next = appendRecentRun(runs, storedRun(1));
+
+    expect(next).toEqual([storedRun(0), storedRun(1)]);
+    expect(runs).toEqual([storedRun(0)]);
+  });
+
+  it("trims to the last ten finishes", () => {
+    let runs: readonly RecentRun[] = [];
+    for (let index = 0; index < RECENT_RUNS_LIMIT + 2; index += 1) {
+      runs = appendRecentRun(runs, storedRun(index));
+    }
+
+    expect(runs).toHaveLength(RECENT_RUNS_LIMIT);
+    expect(runs[0]?.id).toBe("finish-2");
+    expect(runs[RECENT_RUNS_LIMIT - 1]?.id).toBe(`finish-${RECENT_RUNS_LIMIT + 1}`);
+  });
+
+  it("does not append the same finish twice", () => {
+    const runs = [storedRun(1), storedRun(2)];
+    const next = appendRecentRun(runs, storedRun(1));
+
+    expect(next).toBe(runs);
+  });
+});
+
+describe("recentRunFromFinish", () => {
+  it("rounds words per minute and accuracy the way the result line does", () => {
+    expect(
+      recentRunFromFinish(
+        { id: "ts-clamp:10", language: "typescript", wpm: 48.6, accuracy: 95.5 },
+        1_700_000_000_000,
+      ),
+    ).toEqual({
+      id: "ts-clamp:10",
+      language: "typescript",
+      wpm: 49,
+      accuracy: 96,
+      timestamp: 1_700_000_000_000,
+    });
+    expect(
+      recentRunFromFinish({ id: "py:1", language: "python", wpm: 0, accuracy: 0 }, 0),
+    ).toMatchObject({ wpm: 0, accuracy: 0, timestamp: 0 });
+  });
+
+  it("ignores a figure or a timestamp that cannot be stored", () => {
+    const finish = { id: "go:1", language: "go" as const, wpm: 20, accuracy: 90 };
+    expect(recentRunFromFinish({ ...finish, wpm: -1 }, 1)).toBeUndefined();
+    expect(recentRunFromFinish({ ...finish, wpm: Number.POSITIVE_INFINITY }, 1)).toBeUndefined();
+    expect(recentRunFromFinish({ ...finish, accuracy: 100.6 }, 1)).toBeUndefined();
+    expect(recentRunFromFinish(finish, Number.NaN)).toBeUndefined();
+    expect(recentRunFromFinish(finish, -5)).toBeUndefined();
+    expect(recentRunFromFinish({ ...finish, id: "" }, 1)).toBeUndefined();
+  });
+});
+
+describe("commitRecentRun", () => {
+  it("writes one rounded finish into an empty store", () => {
+    const store = memoryStore(null);
+    const memory = new Map<string, readonly RecentRun[]>();
+    const clock: RecentRunClock = { now: () => 1_700_000_000_000 };
+
+    const runs = commitRecentRun(
+      store,
+      { id: "ts-clamp:10", language: "typescript", wpm: 48.6, accuracy: 95.5 },
+      clock,
+      memory,
+    );
+
+    expect(runs).toEqual([
+      {
+        id: "ts-clamp:10",
+        language: "typescript",
+        wpm: 49,
+        accuracy: 96,
+        timestamp: 1_700_000_000_000,
+      },
+    ]);
+    expect(store.value()).toBe(serializeRecentRuns(runs ?? []));
+    expect(formatRecentRun(runs?.[0] ?? missing())).toBe(
+      `typescript · 49 wpm · 96% · ${formatRecentRunTimestamp(1_700_000_000_000)}`,
+    );
+  });
+
+  it("repeats the same list for one finish and does not write again", () => {
+    const store = memoryStore("");
+    const memory = new Map<string, readonly RecentRun[]>();
+    let now = 1_700_000_000_000;
+    const clock: RecentRunClock = {
+      now() {
+        return now;
+      },
+    };
+    const finish = { id: "rust:1", language: "rust" as const, wpm: 10, accuracy: 100 };
+    const first = commitRecentRun(store, finish, clock, memory);
+    now = 1_700_000_009_000;
+    const second = commitRecentRun(store, finish, clock, memory);
+
+    expect(second).toBe(first);
+    expect(store.writes()).toBe(1);
+    expect(store.value()).toContain("1700000000000");
+  });
+
+  it("keeps the last ten when the stored list is already full", () => {
+    const initial = Array.from({ length: RECENT_RUNS_LIMIT }, (_, index) => storedRun(index));
+    const store = memoryStore(JSON.stringify(initial));
+    const memory = new Map<string, readonly RecentRun[]>();
+
+    const runs = commitRecentRun(
+      store,
+      { id: "finish-new", language: "go", wpm: 12.4, accuracy: 88.2 },
+      { now: () => 1_800_000_000_000 },
+      memory,
+    );
+
+    expect(runs).toHaveLength(RECENT_RUNS_LIMIT);
+    expect(runs?.[0]?.id).toBe("finish-1");
+    expect(runs?.[RECENT_RUNS_LIMIT - 1]).toMatchObject({
+      id: "finish-new",
+      language: "go",
+      wpm: 12,
+      accuracy: 88,
+      timestamp: 1_800_000_000_000,
+    });
+    expect(parseRecentRuns(store.value())).toEqual(runs);
+  });
+
+  it("replaces a corrupt store and still returns the list when the write throws", () => {
+    const corrupt = memoryStore("{not json");
+    const created = commitRecentRun(
+      corrupt,
+      { id: "py:1", language: "python", wpm: 36, accuracy: 100 },
+      { now: () => 1_700_000_000_000 },
+      new Map(),
+    );
+
+    expect(created).toMatchObject([{ language: "python", wpm: 36, accuracy: 100 }]);
+    expect(parseRecentRuns(corrupt.value())).toEqual(created);
+
+    let saved: string | null = null;
+    let locked = true;
+    const store: RecentRunStore = {
+      getItem() {
+        return saved;
+      },
+      setItem(_key, value) {
+        if (locked) {
+          throw new Error("full");
+        }
+        saved = value;
+      },
+    };
+    const memory = new Map<string, readonly RecentRun[]>();
+    const failed = commitRecentRun(
+      store,
+      { id: "js:1", language: "javascript", wpm: 22, accuracy: 80 },
+      { now: () => 1_700_000_000_000 },
+      memory,
+    );
+
+    expect(failed).toMatchObject([{ id: "js:1", wpm: 22 }]);
+    expect(saved).toBeNull();
+    expect(memory.has("js:1")).toBe(false);
+
+    locked = false;
+    const retried = commitRecentRun(
+      store,
+      { id: "js:1", language: "javascript", wpm: 22, accuracy: 80 },
+      { now: () => 1_700_000_000_500 },
+      memory,
+    );
+    expect(retried).toMatchObject([{ id: "js:1", timestamp: 1_700_000_000_500 }]);
+    expect(saved).toContain("js:1");
+    expect(memory.get("js:1")).toBe(retried);
+  });
+
+  it("does not write a finish that is already stored", () => {
+    const store = memoryStore(JSON.stringify([storedRun(4)]));
+    const memory = new Map<string, readonly RecentRun[]>();
+    const runs = commitRecentRun(
+      store,
+      { id: "finish-4", language: "rust", wpm: 99, accuracy: 1 },
+      { now: () => 1_900_000_000_000 },
+      memory,
+    );
+
+    expect(runs).toEqual([storedRun(4)]);
+    expect(store.writes()).toBe(0);
+    expect(memory.get("finish-4")).toBe(runs);
+  });
+
+  it("reads nothing when storage throws", () => {
+    const store: RecentRunStore = {
+      getItem() {
+        throw new Error("blocked");
+      },
+      setItem() {
+        throw new Error("unused");
+      },
+    };
+
+    expect(loadRecentRuns(store)).toEqual([]);
+  });
+});
+
+describe("formatRecentRun", () => {
+  it("prints the language, words per minute, accuracy, and UTC time", () => {
+    const timestamp = Date.UTC(2026, 11, 5, 2, 47);
+    const run: RecentRun = {
+      id: "py:1",
+      language: "python",
+      wpm: 36,
+      accuracy: 100,
+      timestamp,
+    };
+
+    expect(formatRecentRunTimestamp(timestamp)).toBe("12-05 02:47z");
+    expect(formatRecentRun(run)).toBe("python · 36 wpm · 100% · 12-05 02:47z");
+  });
+});
+
+describe("RecentRuns", () => {
+  it("says none yet when there are no runs", () => {
+    const html = render(createElement(RecentRuns, { runs: [] }));
+
+    expect(html).toContain('aria-label="Recent runs"');
+    expect(html).toContain("recent");
+    expect(html).toContain("none yet");
+    expect(html).not.toContain("wpm");
+  });
+
+  it("lists the newest finish first", () => {
+    const older = storedRun(1);
+    const newer = storedRun(2);
+    const html = render(createElement(RecentRuns, { runs: [older, newer] }));
+    const newerAt = html.indexOf(formatRecentRun(newer));
+    const olderAt = html.indexOf(formatRecentRun(older));
+
+    expect(newerAt).toBeGreaterThan(-1);
+    expect(olderAt).toBeGreaterThan(newerAt);
+    expect(html).not.toContain("none yet");
+  });
+});
+
+function render(element: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(element);
+}
+
+function missing(): RecentRun {
+  throw new Error("expected a recent run");
+}
