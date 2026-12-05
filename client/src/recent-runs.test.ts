@@ -5,6 +5,7 @@ import {
   appendRecentRun,
   commitRecentRun,
   formatRecentRun,
+  formatRecentRunSummary,
   formatRecentRunTimestamp,
   loadRecentRuns,
   parseRecentRuns,
@@ -14,6 +15,7 @@ import {
   recentRunFromFinish,
   serializeRecentRuns,
   singlePlayerFinishId,
+  summarizeRecentRuns,
   type RecentRun,
   type RecentRunClock,
   type RecentRunStore,
@@ -55,6 +57,16 @@ function storedRun(index: number): RecentRun {
     wpm: index,
     accuracy: 100,
     timestamp: 1_700_000_000_000 + index,
+  };
+}
+
+function summaryRun(id: string, wpm: number, accuracy: number): RecentRun {
+  return {
+    id,
+    language: "typescript",
+    wpm,
+    accuracy,
+    timestamp: 1_700_000_000_000,
   };
 }
 
@@ -339,6 +351,75 @@ describe("commitRecentRun", () => {
   });
 });
 
+describe("summarizeRecentRuns", () => {
+  it("returns nothing for an empty list", () => {
+    expect(summarizeRecentRuns([])).toBeUndefined();
+  });
+
+  it("uses the only run as the average and the best", () => {
+    const only = summaryRun("one", 48, 96);
+    const zero = summaryRun("zero", 0, 0);
+
+    expect(summarizeRecentRuns([only])).toEqual({
+      averageWpm: 48,
+      averageAccuracy: 96,
+      bestWpm: 48,
+    });
+    expect(formatRecentRunSummary(summarizeRecentRuns([only]) ?? missingSummary())).toBe(
+      "avg 48 wpm · avg 96% · best 48 wpm",
+    );
+    expect(summarizeRecentRuns([zero])).toEqual({
+      averageWpm: 0,
+      averageAccuracy: 0,
+      bestWpm: 0,
+    });
+  });
+
+  it("averages several runs and keeps the highest words per minute", () => {
+    const runs = [
+      summaryRun("slow", 10, 90),
+      summaryRun("peak", 40, 100),
+      summaryRun("mid", 13, 95),
+      summaryRun("tie", 40, 80),
+    ];
+
+    expect(summarizeRecentRuns(runs)).toEqual({
+      averageWpm: 26,
+      averageAccuracy: 91,
+      bestWpm: 40,
+    });
+    expect(runs.map((run) => run.wpm)).toEqual([10, 40, 13, 40]);
+  });
+
+  it("rounds a mean that is halfway, and a mean that is not, to the nearest integer", () => {
+    expect(
+      summarizeRecentRuns([summaryRun("a", 10, 90), summaryRun("b", 11, 91)]),
+    ).toEqual({
+      averageWpm: 11,
+      averageAccuracy: 91,
+      bestWpm: 11,
+    });
+    expect(
+      summarizeRecentRuns([
+        summaryRun("a", 10, 1),
+        summaryRun("b", 10, 1),
+        summaryRun("c", 11, 2),
+      ]),
+    ).toEqual({
+      averageWpm: 10,
+      averageAccuracy: 1,
+      bestWpm: 11,
+    });
+    expect(
+      summarizeRecentRuns([summaryRun("low", 0, 0), summaryRun("high", 1, 1)]),
+    ).toEqual({
+      averageWpm: 1,
+      averageAccuracy: 1,
+      bestWpm: 1,
+    });
+  });
+});
+
 describe("formatRecentRun", () => {
   it("prints the language, words per minute, accuracy, and UTC time", () => {
     const timestamp = Date.UTC(2026, 11, 5, 2, 47);
@@ -362,6 +443,7 @@ describe("RecentRuns", () => {
     expect(html).toContain('aria-label="Recent runs"');
     expect(html).toContain("recent");
     expect(html).toContain("none yet");
+    expect(html).not.toContain("recent-summary");
     expect(html).not.toContain("wpm");
   });
 
@@ -376,6 +458,19 @@ describe("RecentRuns", () => {
     expect(olderAt).toBeGreaterThan(newerAt);
     expect(html).not.toContain("none yet");
   });
+
+  it("shows the summary above the rows", () => {
+    const older = summaryRun("older", 10, 90);
+    const newer = summaryRun("newer", 30, 100);
+    const html = render(createElement(RecentRuns, { runs: [older, newer] }));
+    const summaryAt = html.indexOf("avg 20 wpm · avg 95% · best 30 wpm");
+    const listAt = html.indexOf("recent-list");
+
+    expect(html).toContain('class="recent-summary"');
+    expect(summaryAt).toBeGreaterThan(-1);
+    expect(listAt).toBeGreaterThan(summaryAt);
+    expect(html.indexOf(formatRecentRun(newer))).toBeGreaterThan(summaryAt);
+  });
 });
 
 function render(element: ReturnType<typeof createElement>): string {
@@ -384,4 +479,8 @@ function render(element: ReturnType<typeof createElement>): string {
 
 function missing(): RecentRun {
   throw new Error("expected a recent run");
+}
+
+function missingSummary(): never {
+  throw new Error("expected a recent-run summary");
 }
