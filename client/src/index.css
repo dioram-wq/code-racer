@@ -375,3 +375,32 @@ body {
 .results-table tr[data-self="true"] td {
   color: var(--amber);
 }
+
+.recent {
+  margin: 1.25rem 0 0;
+}
+
+.recent-label,
+.recent-empty {
+  margin: 0;
+  color: var(--dim);
+}
+
+.recent-empty {
+  margin-top: 0.35rem;
+}
+
+.recent-list {
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0;
+}
+
+.recent-run {
+  margin: 0.12rem 0;
+  color: var(--text);
+}
+
+.recent-mark {
+  color: var(--dim);
+}

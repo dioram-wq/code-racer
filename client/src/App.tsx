@@ -40,6 +40,14 @@ import {
   type PersonalBestOutcome,
   type PersonalBestStore,
 } from "./personal-bests.js";
+import {
+  commitRecentRun,
+  loadRecentRuns,
+  RecentRuns,
+  singlePlayerFinishId,
+  type RecentRun,
+  type RecentRunStore,
+} from "./recent-runs.js";
 import { MissedCharacters } from "./race-misses.js";
 import { formatPassageResult, isNextSnippetKey, openPassage } from "./race-passage.js";
 import {
@@ -52,6 +60,14 @@ import {
 
 /** Labels are tenths of a second, so the screen samples the clock at that rate. */
 const RACE_CLOCK_TICK_MS = 100;
+
+function readRecentRuns(): readonly RecentRun[] {
+  try {
+    return loadRecentRuns(window.localStorage);
+  } catch {
+    return [];
+  }
+}
 
 function loadSnippet(): Snippet {
   const found = getSnippet("ts-clamp");
@@ -135,7 +151,9 @@ export function App() {
   const [bestNote, setBestNote] = useState<
     { readonly finishId: string; readonly outcome: PersonalBestOutcome } | undefined
   >(undefined);
+  const [recentRuns, setRecentRuns] = useState<readonly RecentRun[]>(readRecentRuns);
   const bestDecisions = useRef(new Map<string, PersonalBestOutcome>());
+  const recentRunMemory = useRef(new Map<string, readonly RecentRun[]>());
   const connection = useRoomConnection(request);
   const { session } = race;
   const progress = useRaceProgress({
@@ -286,11 +304,13 @@ export function App() {
   }, [running]);
 
   // The single-player clock owns this finish. A room race is scored on the
-  // server clock and does not change the saved bests.
-  const finishId =
-    stats.finished && !roomSample.active && session.timing.finishedAt !== null
-      ? `${snippet.id}:${session.timing.finishedAt}`
-      : undefined;
+  // server clock and does not change the saved bests or the recent runs.
+  const finishId = singlePlayerFinishId(
+    stats.finished,
+    roomSample.active,
+    snippet.id,
+    session.timing.finishedAt,
+  );
   const personalBest =
     bestNote !== undefined && bestNote.finishId === finishId ? bestNote.outcome : undefined;
 
@@ -325,6 +345,33 @@ export function App() {
       return { finishId, outcome };
     });
   }, [finishId, snippet.language, stats.wpm]);
+
+  useEffect(() => {
+    if (finishId === undefined) {
+      return;
+    }
+    let store: RecentRunStore;
+    try {
+      store = window.localStorage;
+    } catch {
+      return;
+    }
+    const runs = commitRecentRun(
+      store,
+      {
+        id: finishId,
+        language: snippet.language,
+        wpm: stats.wpm,
+        accuracy: stats.accuracy,
+      },
+      { now: () => Date.now() },
+      recentRunMemory.current,
+    );
+    if (runs === undefined) {
+      return;
+    }
+    setRecentRuns((current) => (current === runs ? current : runs));
+  }, [finishId, snippet.language, stats.wpm, stats.accuracy]);
 
   function goToNextSnippet() {
     setRace((current) =>
@@ -532,6 +579,7 @@ export function App() {
           {SINGLE_PLAYER_SHORTCUT_HINT}
         </p>
       )}
+      {joined ? null : <RecentRuns runs={recentRuns} />}
     </main>
   );
 }

@@ -1,0 +1,324 @@
+/**
+ * Recent single-player finishes, kept in the browser.
+ *
+ * Each entry is the snippet language, the rounded words per minute, the
+ * rounded accuracy, and the wall-clock time the finish was saved. The list
+ * is chronological, oldest first, and only the last ten are kept. A room
+ * race is not an entry. An empty or unreadable stored value is no runs yet.
+ * This module does not read the race clock.
+ */
+
+import { isLanguage, type Language } from "@code-racer/shared";
+
+/**
+ * Storage key. The suffix is the shape: a list of finishes. A later shape
+ * can use a new key.
+ */
+export const RECENT_RUNS_KEY = "code-racer.recent-runs.v1";
+
+/** How many finishes the screen and the stored list keep. */
+export const RECENT_RUNS_LIMIT = 10;
+
+/** The slice of local storage this module reads and writes. */
+export interface RecentRunStore {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** Wall clock. Tests return a fixed timestamp instead of `Date.now`. */
+export interface RecentRunClock {
+  now(): number;
+}
+
+/**
+ * One saved single-player finish.
+ *
+ * `id` is the race screen's finish id, so the same finish is not stored
+ * twice. `timestamp` is Unix time in milliseconds.
+ */
+export interface RecentRun {
+  readonly id: string;
+  readonly language: Language;
+  readonly wpm: number;
+  readonly accuracy: number;
+  readonly timestamp: number;
+}
+
+/** A single-player finish, before rounding and the wall-clock stamp. */
+export interface RecentRunFinish {
+  readonly id: string;
+  readonly language: Language;
+  readonly wpm: number;
+  readonly accuracy: number;
+}
+
+const MAX_RUN_ID_LENGTH = 120;
+
+/**
+ * Finish id for a single-player result, or undefined when this finish
+ * should not be recorded.
+ *
+ * A room race is ignored. A passage that has not finished, or whose clock
+ * never stopped, has no id.
+ */
+export function singlePlayerFinishId(
+  finished: boolean,
+  inRoom: boolean,
+  snippetId: string,
+  finishedAt: number | null,
+): string | undefined {
+  if (!finished || inRoom || finishedAt === null) {
+    return undefined;
+  }
+  return `${snippetId}:${finishedAt}`;
+}
+
+/**
+ * Read runs from a stored JSON string.
+ *
+ * `null`, blank text, and JSON that is not an array are no runs. An entry
+ * that is not a stored finish is dropped. The other entries stay in order.
+ * A repeated id is dropped. Only the last {@link RECENT_RUNS_LIMIT} remain.
+ */
+export function parseRecentRuns(raw: string | null): readonly RecentRun[] {
+  if (raw === null || raw.trim() === "") {
+    return [];
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) {
+    return [];
+  }
+  const runs: RecentRun[] = [];
+  const seen = new Set<string>();
+  for (const value of parsed) {
+    const run = parseRecentRun(value);
+    if (run === undefined || seen.has(run.id)) {
+      continue;
+    }
+    seen.add(run.id);
+    runs.push(run);
+  }
+  return runs.slice(-RECENT_RUNS_LIMIT);
+}
+
+/** JSON for `runs`, oldest first, limited to the last stored finishes. */
+export function serializeRecentRuns(runs: readonly RecentRun[]): string {
+  return JSON.stringify(parseRecentRuns(JSON.stringify(runs)));
+}
+
+/**
+ * Add `run` at the end and drop the oldest finish past the limit.
+ *
+ * The same id returns `runs` unchanged. `runs` is left as it was.
+ */
+export function appendRecentRun(
+  runs: readonly RecentRun[],
+  run: RecentRun,
+): readonly RecentRun[] {
+  if (runs.some((existing) => existing.id === run.id)) {
+    return runs;
+  }
+  const next = [...runs, run];
+  if (next.length <= RECENT_RUNS_LIMIT) {
+    return next;
+  }
+  return next.slice(next.length - RECENT_RUNS_LIMIT);
+}
+
+/**
+ * The stored form of a finish.
+ *
+ * Words per minute and accuracy are rounded the same way as the result
+ * line. A non-finite figure, a negative figure, an accuracy outside 0 to
+ * 100, or a timestamp that is not a Unix millisecond is ignored.
+ */
+export function recentRunFromFinish(
+  finish: RecentRunFinish,
+  timestamp: number,
+): RecentRun | undefined {
+  if (!isStoredId(finish.id)) {
+    return undefined;
+  }
+  const wpm = roundRecentRunWpm(finish.wpm);
+  const accuracy = roundRecentRunAccuracy(finish.accuracy);
+  if (wpm === undefined || accuracy === undefined || !isStoredTimestamp(timestamp)) {
+    return undefined;
+  }
+  return {
+    id: finish.id,
+    language: finish.language,
+    wpm,
+    accuracy,
+    timestamp,
+  };
+}
+
+/** Runs in `store`, or none when the read throws or the value is unusable. */
+export function loadRecentRuns(store: RecentRunStore): readonly RecentRun[] {
+  try {
+    return parseRecentRuns(store.getItem(RECENT_RUNS_KEY));
+  } catch {
+    return [];
+  }
+}
+
+/** Replace the stored JSON with `runs`. */
+export function saveRecentRuns(store: RecentRunStore, runs: readonly RecentRun[]): void {
+  store.setItem(RECENT_RUNS_KEY, serializeRecentRuns(runs));
+}
+
+/**
+ * Save one single-player finish and remember the list for `finish.id`.
+ *
+ * The same id returns the first list, so a second call does not append
+ * again. An id that is already stored is not written a second time. A
+ * write that throws is not remembered, and the unsaved list is still
+ * returned. A finish that cannot be stored returns undefined.
+ */
+export function commitRecentRun(
+  store: RecentRunStore,
+  finish: RecentRunFinish,
+  clock: RecentRunClock,
+  memory: Map<string, readonly RecentRun[]>,
+): readonly RecentRun[] | undefined {
+  const cached = memory.get(finish.id);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const loaded = loadRecentRuns(store);
+  if (loaded.some((existing) => existing.id === finish.id)) {
+    memory.set(finish.id, loaded);
+    return loaded;
+  }
+  const run = recentRunFromFinish(finish, clock.now());
+  if (run === undefined) {
+    return undefined;
+  }
+  const next = appendRecentRun(loaded, run);
+  try {
+    saveRecentRuns(store, next);
+  } catch {
+    return next;
+  }
+  memory.set(finish.id, next);
+  return next;
+}
+
+/**
+ * `typescript · 48 wpm · 96% · 12-05 02:47z`.
+ *
+ * The time is UTC, month, day, hour, and minute.
+ */
+export function formatRecentRun(run: RecentRun): string {
+  return `${run.language} · ${run.wpm} wpm · ${run.accuracy}% · ${formatRecentRunTimestamp(run.timestamp)}`;
+}
+
+/** `12-05 02:47z` for a Unix millisecond timestamp, in UTC. */
+export function formatRecentRunTimestamp(timestamp: number): string {
+  const date = new Date(timestamp);
+  const month = padTwo(date.getUTCMonth() + 1);
+  const day = padTwo(date.getUTCDate());
+  const hours = padTwo(date.getUTCHours());
+  const minutes = padTwo(date.getUTCMinutes());
+  return `${month}-${day} ${hours}:${minutes}z`;
+}
+
+/**
+ * The recent-run list on the single-player screen.
+ *
+ * Newest finish first. An empty list says none yet.
+ */
+export function RecentRuns({ runs }: { readonly runs: readonly RecentRun[] }) {
+  const newestFirst = [...runs].reverse();
+  return (
+    <section className="recent" aria-label="Recent runs">
+      <p className="recent-label">recent</p>
+      {newestFirst.length === 0 ? (
+        <p className="recent-empty">none yet</p>
+      ) : (
+        <ol className="recent-list">
+          {newestFirst.map((run) => (
+            <li key={run.id} className="recent-run">
+              <span className="recent-mark" aria-hidden="true">
+                {"> "}
+              </span>
+              {formatRecentRun(run)}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+function parseRecentRun(value: unknown): RecentRun | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  const { id, language, wpm, accuracy, timestamp } = record;
+  if (typeof language !== "string" || !isLanguage(language) || !isStoredId(id)) {
+    return undefined;
+  }
+  if (!isStoredWpm(wpm) || !isStoredAccuracy(accuracy) || !isStoredTimestamp(timestamp)) {
+    return undefined;
+  }
+  return { id, language, wpm, accuracy, timestamp };
+}
+
+function roundRecentRunWpm(wpm: number): number | undefined {
+  if (!Number.isFinite(wpm) || wpm < 0) {
+    return undefined;
+  }
+  const rounded = Math.round(wpm);
+  if (!isStoredWpm(rounded)) {
+    return undefined;
+  }
+  return rounded;
+}
+
+function roundRecentRunAccuracy(accuracy: number): number | undefined {
+  if (!Number.isFinite(accuracy) || accuracy < 0) {
+    return undefined;
+  }
+  const rounded = Math.round(accuracy);
+  if (!isStoredAccuracy(rounded)) {
+    return undefined;
+  }
+  return rounded;
+}
+
+function isStoredId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length >= 1 &&
+    value.length <= MAX_RUN_ID_LENGTH &&
+    value.trim() === value
+  );
+}
+
+function isStoredWpm(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isStoredAccuracy(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 100;
+}
+
+function isStoredTimestamp(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    Number.isFinite(new Date(value).getTime())
+  );
+}
+
+function padTwo(value: number): string {
+  return String(value).padStart(2, "0");
+}
