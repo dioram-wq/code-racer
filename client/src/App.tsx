@@ -41,10 +41,12 @@ import {
   type PersonalBestStore,
 } from "./personal-bests.js";
 import {
+  clearRecentRuns,
   commitRecentRun,
   loadRecentRuns,
   RecentRuns,
   singlePlayerFinishId,
+  type RecentClearPrompt,
   type RecentRun,
   type RecentRunStore,
 } from "./recent-runs.js";
@@ -152,6 +154,7 @@ export function App() {
     { readonly finishId: string; readonly outcome: PersonalBestOutcome } | undefined
   >(undefined);
   const [recentRuns, setRecentRuns] = useState<readonly RecentRun[]>(readRecentRuns);
+  const [recentClearPrompt, setRecentClearPrompt] = useState<RecentClearPrompt>("idle");
   const bestDecisions = useRef(new Map<string, PersonalBestOutcome>());
   const recentRunMemory = useRef(new Map<string, readonly RecentRun[]>());
   const connection = useRoomConnection(request);
@@ -373,6 +376,31 @@ export function App() {
     setRecentRuns((current) => (current === runs ? current : runs));
   }, [finishId, snippet.language, stats.wpm, stats.accuracy]);
 
+  function askClearRecentRuns() {
+    setRecentClearPrompt("confirm");
+  }
+
+  function cancelClearRecentRuns() {
+    setRecentClearPrompt("idle");
+  }
+
+  function confirmClearRecentRuns() {
+    let store: RecentRunStore;
+    try {
+      store = window.localStorage;
+    } catch {
+      return;
+    }
+    let cleared: readonly RecentRun[];
+    try {
+      cleared = clearRecentRuns(store, recentRunMemory.current);
+    } catch {
+      return;
+    }
+    setRecentRuns(cleared);
+    setRecentClearPrompt("idle");
+  }
+
   function goToNextSnippet() {
     setRace((current) =>
       current.session.typing.finished ? advanceLanguagePassage(current) : current,
@@ -579,7 +607,15 @@ export function App() {
           {SINGLE_PLAYER_SHORTCUT_HINT}
         </p>
       )}
-      {joined ? null : <RecentRuns runs={recentRuns} />}
+      {joined ? null : (
+        <RecentRuns
+          runs={recentRuns}
+          clearPrompt={recentClearPrompt}
+          onAskClear={askClearRecentRuns}
+          onConfirmClear={confirmClearRecentRuns}
+          onCancelClear={cancelClearRecentRuns}
+        />
+      )}
     </main>
   );
 }

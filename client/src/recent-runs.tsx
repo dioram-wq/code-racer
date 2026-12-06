@@ -6,11 +6,14 @@
  * is chronological, oldest first, and only the last ten are kept. A room
  * race is not an entry. An empty or unreadable stored value is no runs yet.
  * When runs are stored, the screen shows their average words per minute,
- * average accuracy, and best words per minute. This module does not read
- * the race clock.
+ * average accuracy, and best words per minute, and a clear command. Clear
+ * asks first, then drops the stored finishes. Personal bests live under a
+ * different key and stay. An empty list hides the command. This module
+ * does not read the race clock.
  */
 
 import { isLanguage, type Language } from "@code-racer/shared";
+import type { MouseEvent } from "react";
 
 /**
  * Storage key. The suffix is the shape: a list of finishes. A later shape
@@ -212,6 +215,32 @@ export function commitRecentRun(
 }
 
 /**
+ * `idle` shows the clear command. `confirm` asks before anything is dropped.
+ */
+export type RecentClearPrompt = "idle" | "confirm";
+
+/**
+ * Drop every stored finish.
+ *
+ * Writes an empty list under {@link RECENT_RUNS_KEY}. Personal bests are
+ * not this key, so they stay. Each finish id already in `memory` then
+ * points at that empty list, so committing one of those finishes again
+ * does not append it. A write that throws leaves `memory` as it was.
+ * `memory` is updated in place. The returned list is empty.
+ */
+export function clearRecentRuns(
+  store: RecentRunStore,
+  memory: Map<string, readonly RecentRun[]>,
+): readonly RecentRun[] {
+  const empty: readonly RecentRun[] = [];
+  saveRecentRuns(store, empty);
+  for (const id of [...memory.keys()]) {
+    memory.set(id, empty);
+  }
+  return empty;
+}
+
+/**
  * Average words per minute, average accuracy, and the best words per minute
  * across the stored finishes.
  *
@@ -282,15 +311,39 @@ export function formatRecentRunTimestamp(timestamp: number): string {
 /**
  * The recent-run list on the single-player screen.
  *
- * Newest finish first. An empty list says none yet and shows no summary.
- * Otherwise the averages and the best sit above the rows.
+ * Newest finish first. An empty list says none yet, shows no summary, and
+ * offers no clear command. Otherwise the averages and the best sit above
+ * the rows, and clear sits on the recent line. Confirming replaces that
+ * command with the question until yes or no.
  */
-export function RecentRuns({ runs }: { readonly runs: readonly RecentRun[] }) {
+export function RecentRuns({
+  runs,
+  clearPrompt = "idle",
+  onAskClear,
+  onConfirmClear,
+  onCancelClear,
+}: {
+  readonly runs: readonly RecentRun[];
+  readonly clearPrompt?: RecentClearPrompt;
+  readonly onAskClear?: () => void;
+  readonly onConfirmClear?: () => void;
+  readonly onCancelClear?: () => void;
+}) {
   const newestFirst = [...runs].reverse();
   const summary = summarizeRecentRuns(runs);
   return (
     <section className="recent" aria-label="Recent runs">
-      <p className="recent-label">recent</p>
+      <div className="recent-head">
+        <p className="recent-label">recent</p>
+        {runs.length > 0 ? (
+          <RecentClear
+            prompt={clearPrompt}
+            onAskClear={onAskClear}
+            onConfirmClear={onConfirmClear}
+            onCancelClear={onCancelClear}
+          />
+        ) : null}
+      </div>
       {summary === undefined ? (
         <p className="recent-empty">none yet</p>
       ) : (
@@ -310,6 +363,68 @@ export function RecentRuns({ runs }: { readonly runs: readonly RecentRun[] }) {
       )}
     </section>
   );
+}
+
+/**
+ * `clear`, or `clear recent?` with yes and no.
+ *
+ * Yes is the step that drops the stored finishes. No leaves them. A click
+ * does not take focus, so the passage keeps the keyboard.
+ */
+function RecentClear({
+  prompt,
+  onAskClear,
+  onConfirmClear,
+  onCancelClear,
+}: {
+  readonly prompt: RecentClearPrompt;
+  readonly onAskClear: (() => void) | undefined;
+  readonly onConfirmClear: (() => void) | undefined;
+  readonly onCancelClear: (() => void) | undefined;
+}) {
+  if (prompt === "confirm") {
+    return (
+      <div className="recent-clear" role="group" aria-label="Clear recent runs?">
+        <span className="recent-clear-prompt">clear recent?</span>
+        <button
+          type="button"
+          className="recent-clear-button"
+          data-confirm="true"
+          aria-label="Clear recent runs"
+          onMouseDown={keepScreenFocus}
+          onClick={onConfirmClear}
+        >
+          yes
+        </button>
+        <button
+          type="button"
+          className="recent-clear-button"
+          aria-label="Keep recent runs"
+          onMouseDown={keepScreenFocus}
+          onClick={onCancelClear}
+        >
+          no
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="recent-clear">
+      <button
+        type="button"
+        className="recent-clear-button"
+        aria-label="Clear recent runs"
+        onMouseDown={keepScreenFocus}
+        onClick={onAskClear}
+      >
+        clear
+      </button>
+    </div>
+  );
+}
+
+function keepScreenFocus(event: MouseEvent<HTMLButtonElement>) {
+  event.preventDefault();
 }
 
 function parseRecentRun(value: unknown): RecentRun | undefined {

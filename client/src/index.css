@@ -380,6 +380,54 @@ body {
   margin: 1.25rem 0 0;
 }
 
+.recent-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+}
+
+.recent-clear {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.55rem;
+}
+
+.recent-clear-prompt {
+  color: var(--dim);
+}
+
+.recent-clear-button {
+  padding: 0.05rem 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  cursor: pointer;
+}
+
+.recent-clear-button:hover {
+  color: var(--text);
+}
+
+.recent-clear-button:focus-visible {
+  outline: 1px solid var(--amber);
+  outline-offset: 3px;
+}
+
+.recent-clear-button[data-confirm="true"] {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.recent-clear-button[data-confirm="true"]:hover {
+  background: var(--amber);
+  color: var(--bg);
+}
+
 .recent-label,
 .recent-empty,
 .recent-summary {
