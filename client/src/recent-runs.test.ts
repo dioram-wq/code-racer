@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   appendRecentRun,
+  clearRecentRuns,
   commitRecentRun,
   formatRecentRun,
   formatRecentRunSummary,
@@ -351,6 +352,108 @@ describe("commitRecentRun", () => {
   });
 });
 
+describe("clearRecentRuns", () => {
+  it("replaces the stored finishes with an empty list", () => {
+    const store = memoryStore(JSON.stringify([storedRun(1), storedRun(2)]));
+    const memory = new Map<string, readonly RecentRun[]>([
+      ["finish-1", [storedRun(1)]],
+      ["finish-2", [storedRun(1), storedRun(2)]],
+    ]);
+
+    expect(clearRecentRuns(store, memory)).toEqual([]);
+    expect(store.writes()).toBe(1);
+    expect(store.value()).toBe("[]");
+    expect(loadRecentRuns(store)).toEqual([]);
+    expect(memory.get("finish-1")).toEqual([]);
+    expect(memory.get("finish-2")).toEqual([]);
+    expect(memory.get("finish-1")).toBe(memory.get("finish-2"));
+  });
+
+  it("writes an empty list when nothing was stored", () => {
+    const store = memoryStore(null);
+
+    expect(clearRecentRuns(store, new Map())).toEqual([]);
+    expect(store.value()).toBe("[]");
+    expect(loadRecentRuns(store)).toEqual([]);
+  });
+
+  it("does not write any key except the recent-run list", () => {
+    const otherKey = "code-racer.personal-bests.v1";
+    const values = new Map<string, string>([
+      [RECENT_RUNS_KEY, JSON.stringify([storedRun(1)])],
+      [otherKey, '{"typescript":80}'],
+    ]);
+    const written: string[] = [];
+    const store: RecentRunStore = {
+      getItem(key) {
+        return values.get(key) ?? null;
+      },
+      setItem(key, value) {
+        written.push(key);
+        values.set(key, value);
+      },
+    };
+
+    clearRecentRuns(store, new Map());
+
+    expect(written).toEqual([RECENT_RUNS_KEY]);
+    expect(values.get(otherKey)).toBe('{"typescript":80}');
+    expect(values.get(RECENT_RUNS_KEY)).toBe("[]");
+  });
+
+  it("does not append a finish that was cleared", () => {
+    const store = memoryStore(null);
+    const clock: RecentRunClock = { now: () => 1_700_000_000_000 };
+    const memory = new Map<string, readonly RecentRun[]>();
+    const finish = {
+      id: "ts-clamp:10",
+      language: "typescript" as const,
+      wpm: 48,
+      accuracy: 96,
+    };
+
+    expect(commitRecentRun(store, finish, clock, memory)).toHaveLength(1);
+    expect(clearRecentRuns(store, memory)).toEqual([]);
+    expect(commitRecentRun(store, finish, clock, memory)).toEqual([]);
+    expect(loadRecentRuns(store)).toEqual([]);
+    expect(store.writes()).toBe(2);
+  });
+
+  it("stores a later finish after a clear", () => {
+    const store = memoryStore(JSON.stringify([storedRun(1)]));
+    const memory = new Map<string, readonly RecentRun[]>([["finish-1", [storedRun(1)]]]);
+
+    clearRecentRuns(store, memory);
+    const later = commitRecentRun(
+      store,
+      { id: "ts-clamp:20", language: "typescript", wpm: 40, accuracy: 100 },
+      { now: () => 1_700_000_000_500 },
+      memory,
+    );
+
+    expect(later).toMatchObject([{ id: "ts-clamp:20", wpm: 40, accuracy: 100 }]);
+    expect(loadRecentRuns(store)).toEqual(later);
+    expect(memory.get("finish-1")).toEqual([]);
+  });
+
+  it("leaves remembered finishes in place when the write throws", () => {
+    const kept = [storedRun(1)];
+    const memory = new Map<string, readonly RecentRun[]>([["finish-1", kept]]);
+    const store: RecentRunStore = {
+      getItem() {
+        return JSON.stringify(kept);
+      },
+      setItem() {
+        throw new Error("full");
+      },
+    };
+
+    expect(() => clearRecentRuns(store, memory)).toThrow(/full/);
+    expect(memory.get("finish-1")).toBe(kept);
+    expect(loadRecentRuns(store)).toEqual(kept);
+  });
+});
+
 describe("summarizeRecentRuns", () => {
   it("returns nothing for an empty list", () => {
     expect(summarizeRecentRuns([])).toBeUndefined();
@@ -470,6 +573,61 @@ describe("RecentRuns", () => {
     expect(summaryAt).toBeGreaterThan(-1);
     expect(listAt).toBeGreaterThan(summaryAt);
     expect(html.indexOf(formatRecentRun(newer))).toBeGreaterThan(summaryAt);
+  });
+
+  it("hides clear when the list is empty", () => {
+    const html = render(createElement(RecentRuns, { runs: [], clearPrompt: "confirm" }));
+
+    expect(html).toContain("none yet");
+    expect(html).not.toContain("clear");
+    expect(html).not.toContain("recent-clear");
+    expect(html).not.toContain(">yes</button>");
+    expect(html).not.toContain(">no</button>");
+  });
+
+  it("offers clear beside the summary when a run is stored", () => {
+    const html = render(
+      createElement(RecentRuns, {
+        runs: [summaryRun("one", 48, 96)],
+        onAskClear() {
+          return undefined;
+        },
+      }),
+    );
+    const clearAt = html.indexOf("recent-clear");
+    const summaryAt = html.indexOf("recent-summary");
+
+    expect(html).toContain(">clear</button>");
+    expect(html).toContain('aria-label="Clear recent runs"');
+    expect(html).not.toContain("clear recent?");
+    expect(html).not.toContain(">yes</button>");
+    expect(clearAt).toBeGreaterThan(-1);
+    expect(summaryAt).toBeGreaterThan(clearAt);
+  });
+
+  it("asks before clearing and keeps the rows on screen", () => {
+    const run = summaryRun("one", 48, 96);
+    const html = render(
+      createElement(RecentRuns, {
+        runs: [run],
+        clearPrompt: "confirm",
+        onConfirmClear() {
+          return undefined;
+        },
+        onCancelClear() {
+          return undefined;
+        },
+      }),
+    );
+
+    expect(html).toContain("clear recent?");
+    expect(html).toContain('aria-label="Clear recent runs?"');
+    expect(html).toContain(">yes</button>");
+    expect(html).toContain(">no</button>");
+    expect(html).toContain('aria-label="Keep recent runs"');
+    expect(html).not.toContain(">clear</button>");
+    expect(html).toContain(formatRecentRun(run));
+    expect(html).toContain("avg 48 wpm · avg 96% · best 48 wpm");
   });
 });
 
