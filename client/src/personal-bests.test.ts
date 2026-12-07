@@ -4,10 +4,12 @@ import { describe, expect, it } from "vitest";
 import {
   commitPersonalBest,
   formatPersonalBest,
+  formatPersonalBestNote,
   loadPersonalBests,
   parsePersonalBests,
   PERSONAL_BESTS_KEY,
   PersonalBestLine,
+  PersonalBestNote,
   recordPersonalBest,
   serializePersonalBests,
   type PersonalBestOutcome,
@@ -163,6 +165,17 @@ describe("commitPersonalBest", () => {
     expect(store.value()).toBe('{"typescript":41,"go":20}');
   });
 
+  it("remembers the best a faster finish replaced", () => {
+    const store = memoryStore('{"typescript":40,"go":20}');
+    const memory = new Map<string, PersonalBestOutcome>();
+    const beaten = commitPersonalBest(store, "typescript", 48.6, "ts:9", memory);
+
+    expect(beaten).toMatchObject({ wpm: 49, isNewBest: true, previousWpm: 40 });
+    expect(store.value()).toBe('{"typescript":49,"go":20}');
+    expect(commitPersonalBest(store, "typescript", 48.6, "ts:9", memory)).toBe(beaten);
+    expect(formatPersonalBestNote(beaten)).toBe("new personal best · typescript · 49 wpm · was 40");
+  });
+
   it("repeats the new-best decision for the same finish, then keeps a later tie", () => {
     const store = memoryStore("");
     const memory = new Map<string, PersonalBestOutcome>();
@@ -192,6 +205,38 @@ describe("commitPersonalBest", () => {
   });
 });
 
+describe("formatPersonalBestNote", () => {
+  it("names the stored best this finish replaced", () => {
+    const bests = { typescript: 40, go: 20 };
+    const beaten = recordPersonalBest(bests, "typescript", 48.6);
+
+    expect(beaten).toEqual({
+      language: "typescript",
+      wpm: 49,
+      isNewBest: true,
+      previousWpm: 40,
+      bests: { typescript: 49, go: 20 },
+    });
+    expect(bests).toEqual({ typescript: 40, go: 20 });
+    expect(formatPersonalBestNote(beaten)).toBe("new personal best · typescript · 49 wpm · was 40");
+  });
+
+  it("says nothing for a first best, a tie, a slower finish, or no outcome", () => {
+    const first = recordPersonalBest({}, "python", 15.2);
+    const tie = recordPersonalBest({ typescript: 40 }, "typescript", 40.4);
+    const slower = recordPersonalBest({ typescript: 40 }, "typescript", 39.4);
+    const fromZero = recordPersonalBest({ rust: 0 }, "rust", 0.6);
+
+    expect(first?.previousWpm).toBeUndefined();
+    expect(formatPersonalBestNote(first)).toBeNull();
+    expect(formatPersonalBestNote(tie)).toBeNull();
+    expect(formatPersonalBestNote(slower)).toBeNull();
+    expect(formatPersonalBestNote(undefined)).toBeNull();
+    expect(fromZero).toMatchObject({ wpm: 1, isNewBest: true, previousWpm: 0 });
+    expect(formatPersonalBestNote(fromZero)).toBe("new personal best · rust · 1 wpm · was 0");
+  });
+});
+
 describe("PersonalBestLine", () => {
   it("renders nothing when this finish has no best to show", () => {
     expect(render(createElement(PersonalBestLine, { outcome: undefined }))).toBe("");
@@ -211,6 +256,27 @@ describe("PersonalBestLine", () => {
     expect(keptHtml).toContain('data-new-best="false"');
     expect(keptHtml).toContain("best · typescript · 52 wpm");
     expect(keptHtml).not.toContain("new best");
+  });
+});
+
+describe("PersonalBestNote", () => {
+  it("renders nothing unless a stored best was beaten", () => {
+    expect(render(createElement(PersonalBestNote, { outcome: undefined }))).toBe("");
+
+    const first = recordPersonalBest({}, "typescript", 48);
+    expect(render(createElement(PersonalBestNote, { outcome: first }))).toBe("");
+
+    const slower = recordPersonalBest({ typescript: 52 }, "typescript", 48);
+    expect(render(createElement(PersonalBestNote, { outcome: slower }))).toBe("");
+  });
+
+  it("names the previous best in a terminal line", () => {
+    const beaten = recordPersonalBest({ typescript: 40 }, "typescript", 48.4);
+    const html = render(createElement(PersonalBestNote, { outcome: beaten }));
+
+    expect(html).toContain('class="best-note"');
+    expect(html).toContain('aria-live="polite"');
+    expect(html).toContain("new personal best · typescript · 48 wpm · was 40");
   });
 });
 
