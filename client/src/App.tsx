@@ -37,6 +37,7 @@ import {
 import {
   commitPersonalBest,
   PersonalBestLine,
+  PersonalBestNote,
   type PersonalBestOutcome,
   type PersonalBestStore,
 } from "./personal-bests.js";
@@ -588,6 +589,7 @@ export function App() {
         misses={stats.finished && !roomSample.active ? session.typing.misses : undefined}
       />
       <PersonalBestLine outcome={personalBest} />
+      <PersonalBestNote outcome={personalBest} />
       {stats.finished ? (
         <p className="next-row">
           <button

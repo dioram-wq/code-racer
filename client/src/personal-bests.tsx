@@ -3,9 +3,11 @@
  *
  * The figure is the same rounded words per minute the result line shows.
  * A faster finish replaces the stored best. A tie, or a slower finish,
- * leaves it. The value is one JSON object in local storage, keyed by
- * catalog language. An empty or unreadable value is no bests yet. This
- * module does not read the clock, and a room race is not recorded here.
+ * leaves it. When a finish replaces a stored best, a note names that
+ * previous figure. A first best has no previous figure, so the note stays
+ * off. The value is one JSON object in local storage, keyed by catalog
+ * language. An empty or unreadable value is no bests yet. This module does
+ * not read the clock, and a room race is not recorded here.
  */
 
 import { LANGUAGES, type Language } from "@code-racer/shared";
@@ -32,6 +34,11 @@ export interface PersonalBestOutcome {
   readonly wpm: number;
   /** True when this finish wrote a faster best, including the first one. */
   readonly isNewBest: boolean;
+  /**
+   * The stored best this finish replaced.
+   * Absent on a first best, a tie, and a slower finish.
+   */
+  readonly previousWpm?: number;
   readonly bests: PersonalBests;
 }
 
@@ -83,7 +90,8 @@ export function serializePersonalBests(bests: PersonalBests): string {
  *
  * `wpm` is rounded the same way as the result line. A non-finite or negative
  * number is ignored. The returned bests are a new object only when this
- * finish is faster. The input is left as it was.
+ * finish is faster. The input is left as it was. A finish that replaces a
+ * stored best keeps that figure as `previousWpm`. A first best has none.
  */
 export function recordPersonalBest(
   bests: PersonalBests,
@@ -100,6 +108,7 @@ export function recordPersonalBest(
       language,
       wpm: rounded,
       isNewBest: true,
+      ...(previous === undefined ? {} : { previousWpm: previous }),
       bests: { ...bests, [language]: rounded },
     };
   }
@@ -116,6 +125,23 @@ export function formatPersonalBest(
 ): string {
   const label = outcome.isNewBest ? "new best" : "best";
   return `${label} · ${outcome.language} · ${outcome.wpm} wpm`;
+}
+
+/**
+ * `new personal best · typescript · 49 wpm · was 40`, or null.
+ *
+ * Null when this finish did not replace a stored best: a first best, a tie,
+ * a slower finish, or no outcome, including a room race.
+ */
+export function formatPersonalBestNote(
+  outcome:
+    | Pick<PersonalBestOutcome, "language" | "wpm" | "isNewBest" | "previousWpm">
+    | undefined,
+): string | null {
+  if (outcome === undefined || !outcome.isNewBest || outcome.previousWpm === undefined) {
+    return null;
+  }
+  return `new personal best · ${outcome.language} · ${outcome.wpm} wpm · was ${outcome.previousWpm}`;
 }
 
 /** Bests in `store`, or none when the read throws or the value is unusable. */
@@ -181,6 +207,27 @@ export function PersonalBestLine({
   return (
     <p className="best" data-new-best={outcome.isNewBest ? "true" : "false"} aria-live="polite">
       {formatPersonalBest(outcome)}
+    </p>
+  );
+}
+
+/**
+ * The note under the best line when this finish replaced a stored best.
+ *
+ * Renders nothing for a first best, a tie, a slower finish, or a room race.
+ */
+export function PersonalBestNote({
+  outcome,
+}: {
+  readonly outcome: PersonalBestOutcome | undefined;
+}) {
+  const label = formatPersonalBestNote(outcome);
+  if (label === null) {
+    return null;
+  }
+  return (
+    <p className="best-note" aria-live="polite">
+      {label}
     </p>
   );
 }

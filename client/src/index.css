@@ -262,6 +262,11 @@ body {
   color: var(--amber);
 }
 
+.best-note {
+  margin: 0.35rem 0 0;
+  color: var(--amber);
+}
+
 .next-row {
   display: flex;
   flex-wrap: wrap;
