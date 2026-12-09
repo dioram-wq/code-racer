@@ -160,6 +160,18 @@ body {
   color: var(--text);
 }
 
+.room-invite {
+  color: var(--dim);
+}
+
+.room-invite[data-invite-status="copied"] {
+  color: var(--green);
+}
+
+.room-invite[data-invite-status="could not copy"] {
+  color: var(--amber);
+}
+
 .room-field {
   width: 7rem;
   padding: 0.1rem 0.4rem;

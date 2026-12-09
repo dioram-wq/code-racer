@@ -26,6 +26,7 @@ import { adoptRacePassage, racePassageIsOnScreen } from "./race-room.js";
 import { sampleRoomRaceClock, syncRoomRaceClock, type RoomRaceClock } from "./race-room-clock.js";
 import { RaceResults } from "./race-results.js";
 import { RaceStandings } from "./race-standings.js";
+import { draftRoomFromInvite, roomInviteUrl } from "./room-invite.js";
 import { RoomJoin } from "./room-join.js";
 import {
   advanceLanguagePassage,
@@ -146,8 +147,11 @@ export function App() {
     session: openPassage(openingSnippet),
   }));
   const [draftName, setDraftName] = useState("guest");
-  const [draftRoom, setDraftRoom] = useState("");
+  const [draftRoom, setDraftRoom] = useState(() => draftRoomFromInvite(window.location.search));
   const [localError, setLocalError] = useState<string | undefined>(undefined);
+  const [inviteCopy, setInviteCopy] = useState<
+    { readonly roomId: string; readonly text: string } | undefined
+  >(undefined);
   const [request, setRequest] = useState<RoomJoinRequest | undefined>(undefined);
   const [countdownSample, setCountdownSample] = useState(() => Date.now());
   const [roomClock, setRoomClock] = useState<RoomRaceClock | undefined>(undefined);
@@ -160,6 +164,7 @@ export function App() {
   const [recentClearPrompt, setRecentClearPrompt] = useState<RecentClearPrompt>("idle");
   const bestDecisions = useRef(new Map<string, PersonalBestOutcome>());
   const recentRunMemory = useRef(new Map<string, readonly RecentRun[]>());
+  const joinedRoomRef = useRef<string | undefined>(undefined);
   const connection = useRoomConnection(request);
   const { session } = race;
   const progress = useRaceProgress({
@@ -169,6 +174,7 @@ export function App() {
   });
   const { others, room } = progress;
   const joined = connection.phase === "joined";
+  joinedRoomRef.current = joined ? connection.roomId : undefined;
   const passageLocked = racePassageIsOnScreen(race, room.snippet, joined);
   const adoptedStartsAt = useRef<number | undefined>(undefined);
   const raceSnippet = room.snippet;
@@ -444,9 +450,37 @@ export function App() {
   }
 
   function leaveRoom() {
+    joinedRoomRef.current = undefined;
     connection.leave();
     setRequest(undefined);
     setLocalError(undefined);
+    setInviteCopy(undefined);
+  }
+
+  function copyInviteLink() {
+    const roomId = joinedRoomRef.current;
+    if (roomId === undefined) {
+      return;
+    }
+    const link = roomInviteUrl(window.location, roomId);
+    if (link === undefined || typeof navigator.clipboard?.writeText !== "function") {
+      setInviteCopy({ roomId, text: "could not copy" });
+      return;
+    }
+    void navigator.clipboard.writeText(link).then(
+      () => {
+        if (joinedRoomRef.current !== roomId) {
+          return;
+        }
+        setInviteCopy({ roomId, text: "copied" });
+      },
+      () => {
+        if (joinedRoomRef.current !== roomId) {
+          return;
+        }
+        setInviteCopy({ roomId, text: "could not copy" });
+      },
+    );
   }
 
   function startRace() {
@@ -551,6 +585,12 @@ export function App() {
         onJoin={joinRoom}
         onStart={startRace}
         onLeave={leaveRoom}
+        inviteStatus={
+          inviteCopy !== undefined && inviteCopy.roomId === connection.roomId
+            ? inviteCopy.text
+            : undefined
+        }
+        onCopyInvite={copyInviteLink}
       />
       <LanguageChoices language={race.language} disabled={passageLocked} onChoose={chooseLanguage} />
       <p className="meta">

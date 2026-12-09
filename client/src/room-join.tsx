@@ -1,10 +1,13 @@
 /**
  * The room row on the race screen: a name and a room id, then the joined
- * room. The socket lives in `useRoomConnection`. This component only renders.
+ * room. Once joined, the row shows that room id and a command that copies
+ * an invite link (`?room=<id>`). The socket lives in `useRoomConnection`.
+ * This component only renders.
  */
 
 import type { MouseEvent } from "react";
 import { normalizeRoomId } from "@code-racer/shared";
+import { roomInviteQuery } from "./room-invite.js";
 
 export type RoomJoinMode = "form" | "joining" | "joined";
 
@@ -22,6 +25,8 @@ export function RoomJoin({
   onJoin,
   onStart,
   onLeave,
+  inviteStatus,
+  onCopyInvite,
 }: {
   readonly mode: RoomJoinMode;
   readonly roomId: string | undefined;
@@ -36,8 +41,13 @@ export function RoomJoin({
   readonly onJoin: () => void;
   readonly onStart: () => void;
   readonly onLeave: () => void;
+  /** "copied", or why the invite link could not be copied. Absent until a copy is attempted. */
+  readonly inviteStatus?: string | undefined;
+  /** Copies the invite link. Absent until the screen can write one. */
+  readonly onCopyInvite?: () => void;
 }) {
   const joining = normalizeRoomId(pendingRoom) ?? pendingRoom.trim();
+  const invite = mode === "joined" && roomId !== undefined ? roomInviteQuery(roomId) : undefined;
   return (
     <div className="room-panel">
       {mode === "joined" ? (
@@ -46,6 +56,24 @@ export function RoomJoin({
           <span className="room-status">
             {roomId} · {name}
           </span>
+          {invite !== undefined && onCopyInvite !== undefined ? (
+            <>
+              <span className="room-invite">{invite}</span>
+              <button
+                type="button"
+                className="room-action"
+                onMouseDown={keepFocus}
+                onClick={onCopyInvite}
+              >
+                copy invite link
+              </button>
+              {inviteStatus !== undefined ? (
+                <span className="room-invite" role="status" data-invite-status={inviteStatus}>
+                  {inviteStatus}
+                </span>
+              ) : null}
+            </>
+          ) : null}
           {canStart ? (
             <button type="button" className="room-action" onMouseDown={keepFocus} onClick={onStart}>
               start
