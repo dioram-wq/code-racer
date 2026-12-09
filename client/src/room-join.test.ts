@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { draftRoomFromInvite } from "./room-invite.js";
 import { RoomJoin } from "./room-join.js";
 
 const quiet = {
@@ -62,6 +63,85 @@ describe("RoomJoin", () => {
     expect(racing).toContain("leave");
     expect(racing).toContain('role="alert"');
     expect(racing).toContain("A race has already started in this room");
+  });
+
+  it("shows the room id and a copy invite link command once joined", () => {
+    const html = render(
+      createElement(RoomJoin, {
+        ...quiet,
+        mode: "joined",
+        roomId: " ab12 ",
+        name: "Ada",
+        canStart: true,
+        onCopyInvite: () => undefined,
+      }),
+    );
+
+    expect(html).toContain(" ab12  · Ada");
+    expect(html).toContain("?room=AB12");
+    expect(html).toContain("copy invite link");
+    expect(html).toContain('type="button"');
+    expect(html).not.toContain('aria-label="Join a room"');
+    expect(html).not.toContain(">join<");
+
+    const copied = render(
+      createElement(RoomJoin, {
+        ...quiet,
+        mode: "joined",
+        roomId: "AB12",
+        name: "Ada",
+        inviteStatus: "copied",
+        onCopyInvite: () => undefined,
+      }),
+    );
+    expect(copied).toContain('role="status"');
+    expect(copied).toContain('data-invite-status="copied"');
+    expect(copied).toContain("copied");
+    expect(copied).toContain("?room=AB12");
+  });
+
+  it("keeps the invite command off the form, including a pre-filled room id", () => {
+    const draft = draftRoomFromInvite("?room= ab12 ");
+    expect(draft).toBe("AB12");
+
+    const html = render(
+      createElement(RoomJoin, {
+        ...quiet,
+        mode: "form",
+        draftRoom: draft,
+        onCopyInvite: () => undefined,
+      }),
+    );
+    expect(html).toContain('aria-label="Join a room"');
+    expect(html).toContain('value="AB12"');
+    expect(html).toContain(">join<");
+    expect(html).not.toContain("copy invite link");
+    expect(html).not.toContain("?room=");
+
+    const invalid = draftRoomFromInvite("?room=bad id");
+    expect(invalid).toBe("");
+    const blank = render(
+      createElement(RoomJoin, { ...quiet, mode: "form", draftRoom: invalid }),
+    );
+    expect(blank).toContain('value=""');
+    expect(blank).toContain(">join<");
+
+    const joining = render(
+      createElement(RoomJoin, {
+        ...quiet,
+        mode: "joining",
+        pendingRoom: "ab12",
+        onCopyInvite: () => undefined,
+      }),
+    );
+    expect(joining).toContain("joining AB12…");
+    expect(joining).not.toContain("copy invite link");
+
+    const unwritable = render(
+      createElement(RoomJoin, { ...quiet, mode: "joined", roomId: "AB12", name: "Ada" }),
+    );
+    expect(unwritable).toContain("AB12 · Ada");
+    expect(unwritable).not.toContain("copy invite link");
   });
 
   it("renders a joining line and a validation error on the form", () => {
