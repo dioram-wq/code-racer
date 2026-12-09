@@ -5,7 +5,9 @@ import {
   appendRecentRun,
   clearRecentRuns,
   commitRecentRun,
+  filterRecentRuns,
   formatRecentRun,
+  formatRecentRunEmpty,
   formatRecentRunSummary,
   formatRecentRunTimestamp,
   loadRecentRuns,
@@ -69,6 +71,16 @@ function summaryRun(id: string, wpm: number, accuracy: number): RecentRun {
     accuracy,
     timestamp: 1_700_000_000_000,
   };
+}
+
+function scopedRun(
+  id: string,
+  language: RecentRun["language"],
+  wpm: number,
+  accuracy: number,
+  timestamp: number,
+): RecentRun {
+  return { id, language, wpm, accuracy, timestamp };
 }
 
 describe("singlePlayerFinishId", () => {
@@ -523,6 +535,48 @@ describe("summarizeRecentRuns", () => {
   });
 });
 
+describe("filterRecentRuns", () => {
+  const typescript = scopedRun("ts", "typescript", 40, 80, 1);
+  const python = scopedRun("py", "python", 80, 100, 2);
+  const runs = [typescript, python];
+
+  it("returns every finish for all", () => {
+    expect(filterRecentRuns(runs, "all", "python")).toBe(runs);
+    expect(filterRecentRuns([], "all", "rust")).toEqual([]);
+  });
+
+  it("keeps finishes in the chosen language, in order", () => {
+    const older = scopedRun("old", "typescript", 20, 90, 1);
+    const newer = scopedRun("new", "typescript", 40, 80, 3);
+    const mixed = [older, python, newer];
+
+    expect(filterRecentRuns(mixed, "language", "typescript")).toEqual([older, newer]);
+    expect(filterRecentRuns(mixed, "language", "python")).toEqual([python]);
+  });
+
+  it("returns the same list when every finish already matches", () => {
+    const only = [typescript];
+    const empty: readonly RecentRun[] = [];
+
+    expect(filterRecentRuns(only, "language", "typescript")).toBe(only);
+    expect(filterRecentRuns(empty, "language", "go")).toBe(empty);
+  });
+
+  it("is empty when the language has no finish", () => {
+    expect(filterRecentRuns(runs, "language", "rust")).toEqual([]);
+  });
+});
+
+describe("formatRecentRunEmpty", () => {
+  it("says none yet for an empty stored list", () => {
+    expect(formatRecentRunEmpty()).toBe("none yet");
+  });
+
+  it("names the language when that filter matches nothing", () => {
+    expect(formatRecentRunEmpty("python")).toBe("none in python");
+  });
+});
+
 describe("formatRecentRun", () => {
   it("prints the language, words per minute, accuracy, and UTC time", () => {
     const timestamp = Date.UTC(2026, 11, 5, 2, 47);
@@ -628,6 +682,84 @@ describe("RecentRuns", () => {
     expect(html).not.toContain(">clear</button>");
     expect(html).toContain(formatRecentRun(run));
     expect(html).toContain("avg 48 wpm · avg 96% · best 48 wpm");
+  });
+
+  it("leaves an empty list unchanged when a language is selected", () => {
+    const html = render(
+      createElement(RecentRuns, { runs: [], language: "typescript", scope: "language" }),
+    );
+
+    expect(html).toContain("none yet");
+    expect(html).not.toContain("none in");
+    expect(html).not.toContain("Recent run filter");
+    expect(html).not.toContain("recent-scope");
+    expect(html).not.toContain("recent-summary");
+    expect(html).not.toContain(">all</button>");
+  });
+
+  it("defaults to every finish and summarizes them", () => {
+    const older = scopedRun("old", "typescript", 20, 90, 1_700_000_000_000);
+    const python = scopedRun("py", "python", 80, 100, 1_700_000_060_000);
+    const newer = scopedRun("new", "typescript", 40, 80, 1_700_000_120_000);
+    const html = render(
+      createElement(RecentRuns, {
+        runs: [older, python, newer],
+        language: "typescript",
+      }),
+    );
+    const newerAt = html.indexOf(formatRecentRun(newer));
+    const pythonAt = html.indexOf(formatRecentRun(python));
+    const olderAt = html.indexOf(formatRecentRun(older));
+
+    expect(html).toContain('aria-label="Recent run filter"');
+    expect(html).toContain('aria-checked="true">all</button>');
+    expect(html).toContain('aria-checked="false">typescript</button>');
+    expect(html).toContain("avg 47 wpm · avg 90% · best 80 wpm");
+    expect(newerAt).toBeGreaterThan(-1);
+    expect(pythonAt).toBeGreaterThan(newerAt);
+    expect(olderAt).toBeGreaterThan(pythonAt);
+  });
+
+  it("summarizes only the current language", () => {
+    const older = scopedRun("old", "typescript", 20, 90, 1_700_000_000_000);
+    const python = scopedRun("py", "python", 80, 100, 1_700_000_060_000);
+    const newer = scopedRun("new", "typescript", 40, 80, 1_700_000_120_000);
+    const html = render(
+      createElement(RecentRuns, {
+        runs: [older, python, newer],
+        language: "typescript",
+        scope: "language",
+      }),
+    );
+    const summaryAt = html.indexOf("avg 30 wpm · avg 85% · best 40 wpm");
+    const newerAt = html.indexOf(formatRecentRun(newer));
+    const olderAt = html.indexOf(formatRecentRun(older));
+
+    expect(html).toContain('aria-checked="false">all</button>');
+    expect(html).toContain('aria-checked="true">typescript</button>');
+    expect(html).not.toContain("avg 47 wpm");
+    expect(html).not.toContain(formatRecentRun(python));
+    expect(summaryAt).toBeGreaterThan(-1);
+    expect(newerAt).toBeGreaterThan(summaryAt);
+    expect(olderAt).toBeGreaterThan(newerAt);
+  });
+
+  it("says none in the language when that filter matches nothing", () => {
+    const python = scopedRun("py", "python", 80, 100, 1_700_000_060_000);
+    const html = render(
+      createElement(RecentRuns, {
+        runs: [python],
+        language: "rust",
+        scope: "language",
+      }),
+    );
+
+    expect(html).toContain("none in rust");
+    expect(html).not.toContain("none yet");
+    expect(html).not.toContain("recent-summary");
+    expect(html).not.toContain(formatRecentRun(python));
+    expect(html).toContain('aria-checked="true">rust</button>');
+    expect(html).toContain(">clear</button>");
   });
 });
 
