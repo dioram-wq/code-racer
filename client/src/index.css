@@ -393,6 +393,48 @@ body {
   gap: 0.35rem 0.75rem;
 }
 
+.recent-lead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.55rem;
+}
+
+.recent-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.35rem;
+}
+
+.recent-scope-choice {
+  padding: 0.05rem 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  cursor: pointer;
+}
+
+.recent-scope-choice[aria-checked="true"] {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.recent-scope-choice:hover {
+  color: var(--text);
+}
+
+.recent-scope-choice[aria-checked="true"]:hover {
+  color: var(--green);
+}
+
+.recent-scope-choice:focus-visible {
+  outline: 1px solid var(--amber);
+  outline-offset: 3px;
+}
+
 .recent-clear {
   display: flex;
   flex-wrap: wrap;

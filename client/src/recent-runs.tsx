@@ -6,10 +6,12 @@
  * is chronological, oldest first, and only the last ten are kept. A room
  * race is not an entry. An empty or unreadable stored value is no runs yet.
  * When runs are stored, the screen shows their average words per minute,
- * average accuracy, and best words per minute, and a clear command. Clear
- * asks first, then drops the stored finishes. Personal bests live under a
- * different key and stay. An empty list hides the command. This module
- * does not read the race clock.
+ * average accuracy, and best words per minute, and a clear command. The
+ * same line can limit those rows and that summary to the passage language.
+ * All finishes stay selected until that language is chosen. Clear asks
+ * first, then drops every stored finish. Personal bests live under a
+ * different key and stay. An empty list hides the command and the language
+ * switch. This module does not read the race clock.
  */
 
 import { isLanguage, type Language } from "@code-racer/shared";
@@ -309,32 +311,92 @@ export function formatRecentRunTimestamp(timestamp: number): string {
 }
 
 /**
+ * Which stored finishes the list and the summary show.
+ *
+ * "all" is every finish. "language" is the finishes in one language.
+ */
+export type RecentRunScope = "all" | "language";
+
+/**
+ * Finishes the list should show.
+ *
+ * "all" returns `runs`. "language" keeps each finish whose language is
+ * `language`, in the same order. When every finish already matches, `runs`
+ * is returned unchanged. An empty list stays empty.
+ */
+export function filterRecentRuns(
+  runs: readonly RecentRun[],
+  scope: RecentRunScope,
+  language: Language,
+): readonly RecentRun[] {
+  if (scope === "all" || runs.every((run) => run.language === language)) {
+    return runs;
+  }
+  return runs.filter((run) => run.language === language);
+}
+
+/**
+ * `none yet`, or `none in python` when a language filter matches nothing.
+ *
+ * An empty stored list uses the first form. The language form is only for
+ * a list that has finishes in some other language.
+ */
+export function formatRecentRunEmpty(language?: Language): string {
+  if (language === undefined) {
+    return "none yet";
+  }
+  return `none in ${language}`;
+}
+
+/**
  * The recent-run list on the single-player screen.
  *
  * Newest finish first. An empty list says none yet, shows no summary, and
- * offers no clear command. Otherwise the averages and the best sit above
- * the rows, and clear sits on the recent line. Confirming replaces that
- * command with the question until yes or no.
+ * offers no clear command and no language switch. Otherwise the averages
+ * and the best sit above the rows, and clear sits on the recent line.
+ * `language` names the passage. Scope "all" uses every stored finish.
+ * "language" uses finishes in that language, and the summary is those
+ * rows. A language with no finish says none in that language, and the
+ * switch stays. Confirming clear replaces that command with the question
+ * until yes or no. Clear still drops every stored finish.
  */
 export function RecentRuns({
   runs,
   clearPrompt = "idle",
+  scope = "all",
+  language,
   onAskClear,
   onConfirmClear,
   onCancelClear,
+  onScope,
 }: {
   readonly runs: readonly RecentRun[];
   readonly clearPrompt?: RecentClearPrompt;
+  readonly scope?: RecentRunScope;
+  readonly language?: Language;
   readonly onAskClear?: () => void;
   readonly onConfirmClear?: () => void;
   readonly onCancelClear?: () => void;
+  readonly onScope?: (scope: RecentRunScope) => void;
 }) {
-  const newestFirst = [...runs].reverse();
-  const summary = summarizeRecentRuns(runs);
+  const shown = language === undefined ? runs : filterRecentRuns(runs, scope, language);
+  const newestFirst = [...shown].reverse();
+  const summary = summarizeRecentRuns(shown);
+  const emptyLabel =
+    language !== undefined && scope === "language" && runs.length > 0 && shown.length === 0
+      ? formatRecentRunEmpty(language)
+      : formatRecentRunEmpty();
   return (
     <section className="recent" aria-label="Recent runs">
       <div className="recent-head">
-        <p className="recent-label">recent</p>
+        {language !== undefined && runs.length > 0 ? (
+          <div className="recent-lead">
+            <p className="recent-label">recent</p>
+            <RecentScope scope={scope} language={language} onScope={onScope} />
+          </div>
+        ) : (
+          <p className="recent-label">recent</p>
+        )}
         {runs.length > 0 ? (
           <RecentClear
             prompt={clearPrompt}
@@ -345,7 +407,7 @@ export function RecentRuns({
         ) : null}
       </div>
       {summary === undefined ? (
-        <p className="recent-empty">none yet</p>
+        <p className="recent-empty">{emptyLabel}</p>
       ) : (
         <>
           <p className="recent-summary">{formatRecentRunSummary(summary)}</p>
@@ -362,6 +424,52 @@ export function RecentRuns({
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * `all` and the passage language.
+ *
+ * `all` is the stored list. The language limits the rows and the summary
+ * to that language. A click does not take focus, so the passage keeps the
+ * keyboard.
+ */
+function RecentScope({
+  scope,
+  language,
+  onScope,
+}: {
+  readonly scope: RecentRunScope;
+  readonly language: Language;
+  readonly onScope: ((scope: RecentRunScope) => void) | undefined;
+}) {
+  return (
+    <div className="recent-scope" role="radiogroup" aria-label="Recent run filter">
+      <button
+        type="button"
+        role="radio"
+        className="recent-scope-choice"
+        aria-checked={scope === "all"}
+        onMouseDown={keepScreenFocus}
+        onClick={() => {
+          onScope?.("all");
+        }}
+      >
+        all
+      </button>
+      <button
+        type="button"
+        role="radio"
+        className="recent-scope-choice"
+        aria-checked={scope === "language"}
+        onMouseDown={keepScreenFocus}
+        onClick={() => {
+          onScope?.("language");
+        }}
+      >
+        {language}
+      </button>
+    </div>
   );
 }
 

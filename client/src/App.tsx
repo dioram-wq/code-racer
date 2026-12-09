@@ -49,6 +49,7 @@ import {
   singlePlayerFinishId,
   type RecentClearPrompt,
   type RecentRun,
+  type RecentRunScope,
   type RecentRunStore,
 } from "./recent-runs.js";
 import { MissedCharacters } from "./race-misses.js";
@@ -155,6 +156,7 @@ export function App() {
     { readonly finishId: string; readonly outcome: PersonalBestOutcome } | undefined
   >(undefined);
   const [recentRuns, setRecentRuns] = useState<readonly RecentRun[]>(readRecentRuns);
+  const [recentScope, setRecentScope] = useState<RecentRunScope>("all");
   const [recentClearPrompt, setRecentClearPrompt] = useState<RecentClearPrompt>("idle");
   const bestDecisions = useRef(new Map<string, PersonalBestOutcome>());
   const recentRunMemory = useRef(new Map<string, readonly RecentRun[]>());
@@ -399,7 +401,12 @@ export function App() {
       return;
     }
     setRecentRuns(cleared);
+    setRecentScope("all");
     setRecentClearPrompt("idle");
+  }
+
+  function chooseRecentScope(scope: RecentRunScope) {
+    setRecentScope(scope);
   }
 
   function goToNextSnippet() {
@@ -612,10 +619,13 @@ export function App() {
       {joined ? null : (
         <RecentRuns
           runs={recentRuns}
+          language={snippet.language}
+          scope={recentScope}
           clearPrompt={recentClearPrompt}
           onAskClear={askClearRecentRuns}
           onConfirmClear={confirmClearRecentRuns}
           onCancelClear={cancelClearRecentRuns}
+          onScope={chooseRecentScope}
         />
       )}
     </main>
