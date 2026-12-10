@@ -203,7 +203,7 @@ describe("room sockets", () => {
     socket.send(json({ type: "join", roomId: "bad id", name: "Ada" }));
     expect(JSON.parse(await inbox.next())).toMatchObject({ type: "error", code: "invalid-room" });
 
-    socket.send(json({ type: "join", roomId: "AB12", name: "   " }));
+    socket.send(json({ type: "join", roomId: "AB12", name: "a".repeat(25) }));
     expect(JSON.parse(await inbox.next())).toMatchObject({ type: "error", code: "invalid-player" });
 
     expect(() => running.registry.listPlayers("AB12")).toThrow(

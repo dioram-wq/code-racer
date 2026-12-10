@@ -15,8 +15,10 @@
  *
  * Room ids are 1 to 16 letters or digits, matched without case. Typed ids may
  * use every digit, including characters a generated room code leaves out.
- * Player names are trimmed and limited so a broadcast stays small. A supplied
- * player id is 1 to 64 letters, digits, or hyphens, with its case preserved.
+ * Player names are trimmed and limited so a broadcast stays small. A blank
+ * name becomes "player". The room stores a name that is already taken with a
+ * suffix such as " (2)". A supplied player id is 1 to 64 letters, digits, or
+ * hyphens, with its case preserved.
  */
 
 import type { Snippet } from "./snippets.js";
@@ -26,6 +28,9 @@ export const MAX_ROOM_ID_LENGTH = 16;
 
 /** Longest player name accepted by `normalizePlayerName`, after trimming. */
 export const MAX_PLAYER_NAME_LENGTH = 24;
+
+/** Display name used when a join leaves the name blank. */
+export const DEFAULT_PLAYER_NAME = "player";
 
 /** Longest player id accepted by `normalizePlayerId`, after trimming. A UUID fits. */
 export const MAX_PLAYER_ID_LENGTH = 64;
@@ -47,7 +52,7 @@ export interface JoinRoomMessage {
   readonly type: "join";
   /** Canonical room id from `normalizeRoomId`. */
   readonly roomId: string;
-  /** Display name from `normalizePlayerName`. */
+  /** Display name from `playerNameBase`. The room may append a suffix. */
   readonly name: string;
   /**
    * Id from `normalizePlayerId` when the client supplied one.
@@ -173,7 +178,7 @@ export function roomIdErrorMessage(): string {
 
 /** Why a player name was rejected. Shared by the registry and the socket. */
 export function playerNameErrorMessage(): string {
-  return `Player name must be 1 to ${MAX_PLAYER_NAME_LENGTH} characters`;
+  return `Player name must be at most ${MAX_PLAYER_NAME_LENGTH} characters`;
 }
 
 /** Why a client-supplied player id was rejected. */
@@ -212,6 +217,59 @@ export function normalizePlayerName(name: string): string | undefined {
 }
 
 /**
+ * The name a join starts from.
+ *
+ * Same as `normalizePlayerName`, except a blank name becomes
+ * `DEFAULT_PLAYER_NAME`. A name longer than the cap is still rejected.
+ * The room may then change it with `uniquePlayerName`.
+ */
+export function playerNameBase(name: string): string | undefined {
+  const normalized = normalizePlayerName(name);
+  if (normalized !== undefined) {
+    return normalized;
+  }
+  if (typeof name !== "string" || name.trim().length > 0) {
+    return undefined;
+  }
+  return DEFAULT_PLAYER_NAME;
+}
+
+/**
+ * A display name that is not already in `taken`.
+ *
+ * The first player keeps `name`. The next copy is `name (2)`, then
+ * `name (3)`. The suffix stays inside `MAX_PLAYER_NAME_LENGTH` by shortening
+ * the front of the name. Matching is exact, after the name has been trimmed.
+ */
+export function uniquePlayerName(name: string, taken: readonly string[]): string {
+  const trimmed = name.trim();
+  const base =
+    trimmed.length === 0 ? DEFAULT_PLAYER_NAME : trimmed.slice(0, MAX_PLAYER_NAME_LENGTH);
+  if (!taken.includes(base)) {
+    return base;
+  }
+  const limit = taken.length + 2;
+  for (let n = 2; n <= limit; n += 1) {
+    const candidate = playerNameWithSuffix(base, n);
+    if (!taken.includes(candidate)) {
+      return candidate;
+    }
+  }
+  return playerNameWithSuffix(base, limit + 1);
+}
+
+function playerNameWithSuffix(base: string, n: number): string {
+  const suffix = ` (${n})`;
+  const room = MAX_PLAYER_NAME_LENGTH - suffix.length;
+  if (room < 1) {
+    return suffix.slice(-MAX_PLAYER_NAME_LENGTH);
+  }
+  const head = base.slice(0, room).trimEnd();
+  const stem = head.length > 0 ? head : DEFAULT_PLAYER_NAME.slice(0, room);
+  return `${stem}${suffix}`;
+}
+
+/**
  * Trims a client-supplied player id. Returns undefined when it is missing
  * or not 1 to 64 letters, digits, or hyphens. Case is preserved.
  */
@@ -228,9 +286,9 @@ export function normalizePlayerId(playerId: string): string | undefined {
 
 /**
  * Reads one client payload. A successful `join` carries the canonical room
- * id and the trimmed name, plus a player id when the client sent one that
- * `normalizePlayerId` accepts. A successful `progress` carries a non-negative
- * integer position. Extra fields are ignored.
+ * id and the base name from `playerNameBase`, plus a player id when the
+ * client sent one that `normalizePlayerId` accepts. A successful `progress`
+ * carries a non-negative integer position. Extra fields are ignored.
  */
 export function parseClientRoomMessage(raw: string): ParseClientRoomMessageResult {
   let value: unknown;
@@ -267,7 +325,7 @@ export function parseClientRoomMessage(raw: string): ParseClientRoomMessageResul
       error: { type: "error", code: "invalid-room", message: roomIdErrorMessage() },
     };
   }
-  const name = normalizePlayerName(record.name);
+  const name = playerNameBase(record.name);
   if (name === undefined) {
     return {
       ok: false,

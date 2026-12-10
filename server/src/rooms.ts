@@ -1,11 +1,12 @@
 import {
   calculateWpm,
   isLanguage,
-  normalizePlayerName,
   normalizeRoomId,
   pickSnippet as pickCatalogSnippet,
+  playerNameBase,
   playerNameErrorMessage,
   roomIdErrorMessage,
+  uniquePlayerName,
   type RaceResultEntry,
   type Snippet,
 } from "@code-racer/shared";
@@ -15,7 +16,11 @@ import {
  *
  * A room has a code and the players who have joined, in join order. Generated
  * codes leave out characters that are easy to mix up when read aloud. A caller
- * can also open a room with a chosen id of 1 to 16 letters or digits. A room
+ * can also open a room with a chosen id of 1 to 16 letters or digits. Display
+ * names are trimmed to at most 24 characters. A blank name is stored as
+ * player. A name already used in the room is stored with a suffix such as
+ * " (2)", shortened when needed so it still fits, so the player list and the
+ * results can tell those players apart. A room
  * with at least `MIN_RACE_PLAYERS` can start one race: the registry picks a
  * snippet, stores a countdown, and then reports that race as racing once
  * `startsAt` is reached. While the race is racing, a player can report how
@@ -266,8 +271,9 @@ export function createRoomRegistry(options?: CreateRoomRegistryOptions): RoomReg
       const member = readPlayer(player);
       const room = requireRoom(code);
       assertAvailable(member.id);
-      room.players.push(member);
-      roomByPlayer.set(member.id, room.code);
+      const named = nameForRoom(room, member);
+      room.players.push(named);
+      roomByPlayer.set(named.id, room.code);
       return snapshot(room);
     },
 
@@ -277,8 +283,9 @@ export function createRoomRegistry(options?: CreateRoomRegistryOptions): RoomReg
       assertAvailable(member.id);
       const existing = rooms.get(roomId);
       if (existing !== undefined) {
-        existing.players.push(member);
-        roomByPlayer.set(member.id, existing.code);
+        const named = nameForRoom(existing, member);
+        existing.players.push(named);
+        roomByPlayer.set(named.id, existing.code);
         return snapshot(existing);
       }
       const room: MutableRoom = emptyRoom(roomId, [member]);
@@ -496,11 +503,22 @@ function readPlayer(player: Player): Player {
   if (id.length === 0) {
     throw new RoomRegistryError("invalid-player", "Player id must not be empty");
   }
-  const name = normalizePlayerName(player.name);
+  const name = playerNameBase(player.name);
   if (name === undefined) {
     throw new RoomRegistryError("invalid-player", playerNameErrorMessage());
   }
   return { id, name };
+}
+
+/** The stored display name: `player.name`, or a suffix when that name is taken. */
+function nameForRoom(room: MutableRoom, player: Player): Player {
+  return {
+    id: player.id,
+    name: uniquePlayerName(
+      player.name,
+      room.players.map((member) => member.name),
+    ),
+  };
 }
 
 function readMemberId(room: MutableRoom, playerId: string): string {

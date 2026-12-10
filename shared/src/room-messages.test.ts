@@ -10,7 +10,6 @@ import {
   normalizeRoomId,
   parseClientRoomMessage,
   playerIdErrorMessage,
-  playerNameErrorMessage,
   roomIdErrorMessage,
 } from "./index.js";
 
@@ -135,14 +134,14 @@ describe("parseClientRoomMessage", () => {
     );
   });
 
-  it("rejects a bad room id or name", () => {
+  it("rejects a bad room id or a name past 24 characters, and uses player when the name is blank", () => {
     expect(parseClientRoomMessage(JSON.stringify({ type: "join", roomId: "ab-12", name: "Ada" }))).toEqual({
       ok: false,
       error: { type: "error", code: "invalid-room", message: roomIdErrorMessage() },
     });
     expect(parseClientRoomMessage(JSON.stringify({ type: "join", roomId: "AB", name: "   " }))).toEqual({
-      ok: false,
-      error: { type: "error", code: "invalid-player", message: playerNameErrorMessage() },
+      ok: true,
+      message: { type: "join", roomId: "AB", name: "player" },
     });
     expect(
       parseClientRoomMessage(JSON.stringify({ type: "join", roomId: "AB", name: "a".repeat(25) })),

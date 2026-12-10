@@ -10,8 +10,8 @@
 
 import {
   normalizePlayerId,
-  normalizePlayerName,
   normalizeRoomId,
+  playerNameBase,
   playerNameErrorMessage,
   roomIdErrorMessage,
   type ErrorRoomMessage,
@@ -70,10 +70,12 @@ export function roomSocketUrl(location: {
 /**
  * Why a join should not be attempted.
  *
- * Undefined when both fields normalize. The name is checked first.
+ * Undefined when both fields can be sent. The name is checked first. A blank
+ * name is allowed and is sent as player. A name longer than 24 characters is
+ * rejected.
  */
 export function joinRoomFailure(name: string, roomId: string): string | undefined {
-  if (normalizePlayerName(name) === undefined) {
+  if (playerNameBase(name) === undefined) {
     return playerNameErrorMessage();
   }
   if (normalizeRoomId(roomId) === undefined) {
@@ -86,11 +88,12 @@ export function joinRoomFailure(name: string, roomId: string): string | undefine
  * The join frame for a room, a name, and a player id this client generated.
  *
  * Returns undefined when any of the three is rejected. The room id is
- * canonical. The player id keeps its case.
+ * canonical. A blank name is sent as player. The player id keeps its case.
+ * The server may append a suffix when that name is already in the room.
  */
 export function joinRoomMessage(roomId: string, name: string, playerId: string): KnownJoin | undefined {
   const canonicalRoom = normalizeRoomId(roomId);
-  const canonicalName = normalizePlayerName(name);
+  const canonicalName = playerNameBase(name);
   const canonicalId = normalizePlayerId(playerId);
   if (canonicalRoom === undefined || canonicalName === undefined || canonicalId === undefined) {
     return undefined;

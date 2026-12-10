@@ -44,13 +44,10 @@ describe("createRoomRegistry", () => {
     expect(room.code).toBe("9".repeat(ROOM_CODE_LENGTH));
   });
 
-  it("rejects an empty id or name", () => {
+  it("rejects an empty id", () => {
     const registry = createRoomRegistry({ random: () => 0 });
 
     expect(() => registry.create({ id: " ", name: "Ada" })).toThrow(
-      expect.objectContaining({ code: "invalid-player" }),
-    );
-    expect(() => registry.create({ id: "ada", name: "" })).toThrow(
       expect.objectContaining({ code: "invalid-player" }),
     );
     expect(() =>
@@ -122,7 +119,7 @@ describe("join, leave, and listPlayers", () => {
     expect(registry.listPlayers("aaaa")).toEqual([ada, bea]);
   });
 
-  it("allows two players to share a display name", () => {
+  it("gives a second copy of a display name a numeric suffix", () => {
     const registry = createRoomRegistry({ random: () => 0 });
     const room = registry.create(ada);
 
@@ -130,7 +127,7 @@ describe("join, leave, and listPlayers", () => {
 
     expect(registry.listPlayers(room.code).map((player) => player.name)).toEqual([
       "Ada",
-      "Ada",
+      "Ada (2)",
     ]);
   });
 

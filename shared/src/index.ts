@@ -29,6 +29,7 @@ export type {
   TypingState,
 } from "./typing.js";
 export {
+  DEFAULT_PLAYER_NAME,
   MAX_PLAYER_ID_LENGTH,
   MAX_PLAYER_NAME_LENGTH,
   MAX_ROOM_ID_LENGTH,
@@ -38,6 +39,8 @@ export {
   normalizePlayerName,
   normalizeRoomId,
   parseClientRoomMessage,
+  playerNameBase,
+  uniquePlayerName,
   playerIdErrorMessage,
   playerNameErrorMessage,
   roomIdErrorMessage,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PLAYER_ID_PATTERN, playerNameErrorMessage, roomIdErrorMessage } from "@code-racer/shared";
+import { PLAYER_ID_PATTERN, roomIdErrorMessage } from "@code-racer/shared";
 import {
   createRoomSession,
   joinRoomFailure,
@@ -26,14 +26,19 @@ describe("room socket address and join", () => {
 
     expect(join).toEqual({ type: "join", roomId: "AB12", name: "Ada", playerId: "Ab-1" });
     expect(joinRoomMessage("ab12", "Ada", "a".repeat(64))?.playerId).toBe("a".repeat(64));
+    expect(joinRoomMessage("AB12", " ", "Ab-1")).toEqual({
+      type: "join",
+      roomId: "AB12",
+      name: "player",
+      playerId: "Ab-1",
+    });
     expect(joinRoomFailure("Ada", "ab12")).toBeUndefined();
-    expect(joinRoomFailure("   ", "ab12")).toBe(playerNameErrorMessage());
+    expect(joinRoomFailure("   ", "ab12")).toBeUndefined();
     expect(joinRoomFailure("Ada", "bad id")).toBe(roomIdErrorMessage());
   });
 
   it("rejects a join field that cannot go on the wire", () => {
     expect(joinRoomMessage("ab-12", "Ada", "Ab-1")).toBeUndefined();
-    expect(joinRoomMessage("AB12", " ", "Ab-1")).toBeUndefined();
     expect(joinRoomMessage("AB12", "Ada", "bad id")).toBeUndefined();
     expect(joinRoomMessage("AB12", "Ada", "")).toBeUndefined();
   });
