@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_PLAYER_NAME,
   MAX_PLAYER_ID_LENGTH,
   MAX_PLAYER_NAME_LENGTH,
   MAX_ROOM_ID_LENGTH,
@@ -10,7 +11,10 @@ import {
   normalizeRoomId,
   parseClientRoomMessage,
   playerIdErrorMessage,
+  playerNameBase,
+  playerNameErrorMessage,
   roomIdErrorMessage,
+  uniquePlayerName,
 } from "./index.js";
 
 describe("parseClientRoomMessage", () => {
@@ -200,5 +204,40 @@ describe("parseClientRoomMessage", () => {
       expect(normalizePlayerId(playerId)).toBeUndefined();
     }
     expect(normalizePlayerId(12 as unknown as string)).toBeUndefined();
+  });
+});
+
+describe("player names", () => {
+  it("trims a name and uses player when the field is blank", () => {
+    expect(DEFAULT_PLAYER_NAME).toBe("player");
+    expect(playerNameBase("  José  ")).toBe("José");
+    expect(playerNameBase("")).toBe("player");
+    expect(playerNameBase("   ")).toBe("player");
+    expect(playerNameBase("a".repeat(MAX_PLAYER_NAME_LENGTH))).toBe("a".repeat(24));
+    expect(playerNameBase(`  ${"b".repeat(24)}  `)).toBe("b".repeat(24));
+    expect(playerNameBase("a".repeat(25))).toBeUndefined();
+    expect(playerNameBase(12 as unknown as string)).toBeUndefined();
+    expect(playerNameErrorMessage()).toBe("Player name must be at most 24 characters");
+  });
+
+  it("suffixes a taken name and skips a suffix that is already used", () => {
+    expect(uniquePlayerName("dio", [])).toBe("dio");
+    expect(uniquePlayerName("  dio  ", ["dio"])).toBe("dio (2)");
+    expect(uniquePlayerName("dio", ["dio", "dio (2)"])).toBe("dio (3)");
+    expect(uniquePlayerName("dio (2)", ["dio"])).toBe("dio (2)");
+    expect(uniquePlayerName("   ", ["player", "player (2)"])).toBe("player (3)");
+  });
+
+  it("shortens a long name so the suffix still fits in 24 characters", () => {
+    const full = "a".repeat(MAX_PLAYER_NAME_LENGTH);
+    const second = uniquePlayerName(full, [full]);
+
+    expect(second).toBe(`${"a".repeat(20)} (2)`);
+    expect(second).toHaveLength(MAX_PLAYER_NAME_LENGTH);
+    expect(normalizePlayerName(second)).toBe(second);
+
+    const spaced = "aaaa bbbb cccc dddd eeee";
+    expect(spaced).toHaveLength(24);
+    expect(uniquePlayerName(spaced, [spaced])).toBe("aaaa bbbb cccc dddd (2)");
   });
 });

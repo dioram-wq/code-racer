@@ -208,6 +208,60 @@ describe("join, leave, and listPlayers", () => {
   });
 });
 
+describe("display names", () => {
+  it("stores a blank name as player and suffixes the next copies", () => {
+    const registry = createRoomRegistry({ random: () => 0 });
+    const room = registry.create({ id: "ada", name: "  " });
+    registry.join(room.code, { id: "bea", name: "player" });
+    registry.join(room.code, { id: "cy", name: "   " });
+
+    expect(registry.listPlayers(room.code).map((player) => player.name)).toEqual([
+      "player",
+      "player (2)",
+      "player (3)",
+    ]);
+  });
+
+  it("keeps a chosen suffix when it is free and skips it when it is not", () => {
+    const registry = createRoomRegistry({ random: () => 0 });
+    const room = registry.create({ id: "ada", name: "dio (2)" });
+    registry.join(room.code, { id: "bea", name: "dio" });
+    registry.join(room.code, { id: "cy", name: "dio" });
+
+    expect(registry.listPlayers(room.code).map((player) => player.name)).toEqual([
+      "dio (2)",
+      "dio",
+      "dio (3)",
+    ]);
+  });
+
+  it("shortens a 24 character name so the suffix fits", () => {
+    const registry = createRoomRegistry({ random: () => 0 });
+    const full = "b".repeat(24);
+    const room = registry.create({ id: "ada", name: `  ${full}  ` });
+    registry.join(room.code, { id: "bea", name: full });
+
+    expect(registry.listPlayers(room.code).map((player) => player.name)).toEqual([
+      full,
+      `${"b".repeat(20)} (2)`,
+    ]);
+  });
+
+  it("lets another room reuse a name, and frees a name when its player leaves", () => {
+    const registry = createRoomRegistry();
+    registry.joinOrCreate("AB", ada);
+    registry.joinOrCreate("CD", { id: "bea", name: "Ada" });
+
+    expect(registry.listPlayers("CD").map((player) => player.name)).toEqual(["Ada"]);
+
+    registry.join("AB", { id: "cy", name: "Ada" });
+    expect(registry.leave("AB", ada.id)?.players.map((player) => player.name)).toEqual(["Ada (2)"]);
+
+    registry.join("AB", { id: "dee", name: "Ada" });
+    expect(registry.listPlayers("AB").map((player) => player.name)).toEqual(["Ada (2)", "Ada"]);
+  });
+});
+
 describe("joinOrCreate", () => {
   it("opens a room with the supplied id and then adds players", () => {
     const registry = createRoomRegistry();
@@ -826,6 +880,32 @@ describe("concludeRace", () => {
     expect(registry.raceState(code)).toEqual({ phase: "waiting" });
     expect(registry.listProgress(code)).toEqual([]);
     expect(registry.startRace(code).snippet).toEqual(snippet);
+  });
+
+  it("records the suffixed name on the finishing order", () => {
+    let time = 1_000;
+    const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
+    const code = registry.joinOrCreate("AB12", ada).code;
+    registry.join(code, { id: "ada-2", name: "Ada" });
+    registry.startRace(code);
+    const startsAt = 1_000 + RACE_COUNTDOWN_MS;
+    const length = snippet.code.length;
+
+    time = startsAt + 4_000;
+    registry.reportProgress(code, "ada-2", length);
+    time = startsAt + 8_000;
+    registry.reportProgress(code, ada.id, length);
+
+    expect(registry.concludeRace(code)).toEqual([
+      {
+        playerId: "ada-2",
+        name: "Ada (2)",
+        place: 1,
+        timeMs: 4_000,
+        wpm: calculateWpm(length, 4_000),
+      },
+      { playerId: "ada", name: "Ada", place: 2, timeMs: 8_000, wpm: calculateWpm(length, 8_000) },
+    ]);
   });
 
   it("reports a missing room", () => {

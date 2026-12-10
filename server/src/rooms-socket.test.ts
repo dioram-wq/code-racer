@@ -41,6 +41,42 @@ describe("room sockets", () => {
     expect(await health.json()).toEqual({ ok: true });
   });
 
+  it("stores a blank name as player and suffixes a name the room already has", async () => {
+    const running = await start();
+    const ada = await connect(running);
+    const bea = await connect(running);
+    const cam = await connect(running);
+    const adaInbox = new Inbox(ada);
+    const beaInbox = new Inbox(bea);
+    const camInbox = new Inbox(cam);
+
+    ada.send(json({ type: "join", roomId: "AB12", name: "   " }));
+    expect(JSON.parse(await adaInbox.next())).toEqual({
+      type: "players",
+      roomId: "AB12",
+      players: [{ id: "p1", name: "player" }],
+    });
+
+    bea.send(json({ type: "join", roomId: "AB12", name: "player" }));
+    const listed = {
+      type: "players",
+      roomId: "AB12",
+      players: [
+        { id: "p1", name: "player" },
+        { id: "p2", name: "player (2)" },
+      ],
+    };
+    expect(JSON.parse(await adaInbox.next())).toEqual(listed);
+    expect(JSON.parse(await beaInbox.next())).toEqual(listed);
+
+    cam.send(json({ type: "join", roomId: "CD34", name: "player" }));
+    expect(JSON.parse(await camInbox.next())).toEqual({
+      type: "players",
+      roomId: "CD34",
+      players: [{ id: "p3", name: "player" }],
+    });
+  });
+
   it("broadcasts the player list to everyone in the room, in join order", async () => {
     const running = await start();
     const ada = await connect(running);

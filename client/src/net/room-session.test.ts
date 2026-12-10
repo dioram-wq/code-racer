@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PLAYER_ID_PATTERN, roomIdErrorMessage } from "@code-racer/shared";
+import { PLAYER_ID_PATTERN, playerNameErrorMessage, roomIdErrorMessage } from "@code-racer/shared";
 import {
   createRoomSession,
   joinRoomFailure,
@@ -35,6 +35,13 @@ describe("room socket address and join", () => {
     expect(joinRoomFailure("Ada", "ab12")).toBeUndefined();
     expect(joinRoomFailure("   ", "ab12")).toBeUndefined();
     expect(joinRoomFailure("Ada", "bad id")).toBe(roomIdErrorMessage());
+  });
+
+  it("rejects a name longer than 24 characters", () => {
+    expect(joinRoomFailure("a".repeat(25), "ab12")).toBe(playerNameErrorMessage());
+    expect(joinRoomFailure("a".repeat(24), "ab12")).toBeUndefined();
+    expect(joinRoomMessage("AB12", "a".repeat(25), "Ab-1")).toBeUndefined();
+    expect(joinRoomMessage("AB12", `  ${"b".repeat(24)}  `, "Ab-1")?.name).toBe("b".repeat(24));
   });
 
   it("rejects a join field that cannot go on the wire", () => {
@@ -99,6 +106,9 @@ describe("stepRoomSession", () => {
     expect(joined.roomId).toBe("AB12");
     expect(joined.name).toBe("Ada");
     expect(joined.frames).toHaveLength(2);
+
+    const suffixed = apply(opened, players("AB12", [member("Ab-1", "Ada (2)")]));
+    expect(suffixed.name).toBe("Ada (2)");
   });
 
   it("keeps a bad frame, stores an error, and clears that error when the race starts", () => {
