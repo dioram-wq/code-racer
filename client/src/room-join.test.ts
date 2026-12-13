@@ -162,6 +162,67 @@ describe("RoomJoin", () => {
     expect(invalid).toContain('role="alert"');
     expect(invalid).toContain("Room id must be 1 to 16 letters or digits");
   });
+
+  it("shows this player's ready mark and a command to switch it while the room is waiting", () => {
+    const waiting = render(
+      createElement(RoomJoin, {
+        ...quiet,
+        mode: "joined",
+        roomId: "AB12",
+        name: "Ada",
+        canStart: true,
+        onReady: () => undefined,
+      }),
+    );
+    expect(waiting).toContain("AB12 · Ada");
+    expect(waiting).toContain('data-ready="false"');
+    expect(waiting).toContain(">not ready<");
+    expect(waiting).toContain('aria-pressed="false"');
+    expect(waiting).toContain(">ready<");
+    expect(waiting).toContain(">start<");
+
+    const marked = render(
+      createElement(RoomJoin, {
+        ...quiet,
+        mode: "joined",
+        roomId: "AB12",
+        name: "Ada",
+        canStart: true,
+        ready: true,
+        onReady: () => undefined,
+      }),
+    );
+    expect(marked).toContain('data-ready="true"');
+    expect(marked).toContain(">ready<");
+    expect(marked).toContain('aria-pressed="true"');
+    expect(marked).toContain(">not ready<");
+
+    const racing = render(
+      createElement(RoomJoin, {
+        ...quiet,
+        mode: "joined",
+        roomId: "AB12",
+        name: "Ada",
+        canStart: false,
+        ready: true,
+        onReady: () => undefined,
+      }),
+    );
+    expect(racing).not.toContain("data-ready");
+    expect(racing).not.toContain("aria-pressed");
+    expect(racing).toContain("AB12 · Ada");
+    expect(racing).toContain("leave");
+
+    const form = render(
+      createElement(RoomJoin, {
+        ...quiet,
+        mode: "form",
+        onReady: () => undefined,
+      }),
+    );
+    expect(form).not.toContain("data-ready");
+    expect(form).toContain(">join<");
+  });
 });
 
 function render(element: ReturnType<typeof createElement>): string {

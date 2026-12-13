@@ -63,6 +63,37 @@ describe("parseClientRoomMessage", () => {
     });
   });
 
+  it("parses a ready mark and ignores extra fields", () => {
+    expect(
+      parseClientRoomMessage(JSON.stringify({ type: "ready", ready: true, roomId: "AB" })),
+    ).toEqual({
+      ok: true,
+      message: { type: "ready", ready: true },
+    });
+    expect(parseClientRoomMessage(JSON.stringify({ type: "ready", ready: false }))).toEqual({
+      ok: true,
+      message: { type: "ready", ready: false },
+    });
+  });
+
+  it("rejects a ready mark that is not a boolean", () => {
+    const error = {
+      type: "error",
+      code: "malformed",
+      message: "Ready requires a boolean",
+    };
+    for (const ready of [1, "true", null]) {
+      expect(parseClientRoomMessage(JSON.stringify({ type: "ready", ready }))).toEqual({
+        ok: false,
+        error,
+      });
+    }
+    expect(parseClientRoomMessage(JSON.stringify({ type: "ready" }))).toEqual({
+      ok: false,
+      error,
+    });
+  });
+
   it("parses progress and ignores extra fields", () => {
     expect(
       parseClientRoomMessage(JSON.stringify({ type: "progress", position: 12, roomId: "AB" })),

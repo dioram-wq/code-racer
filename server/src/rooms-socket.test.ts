@@ -1201,6 +1201,85 @@ describe("room sockets", () => {
     expect(running.registry.listPlayers("AB12")).toEqual([{ id: "p1", name: "Ada" }]);
     expect(running.registry.concludeRace("AB12")).toBeUndefined();
   });
+
+  it("broadcasts a ready mark, and a race can still start without every player ready", async () => {
+    const chosen = passage("ts-clamp");
+    const now = 10_000;
+    const running = await start({ registry: fixedRegistry() });
+    const ada = await connect(running);
+    const bea = await connect(running);
+    const outsider = await connect(running);
+    const adaInbox = new Inbox(ada);
+    const beaInbox = new Inbox(bea);
+    const outsiderInbox = new Inbox(outsider);
+    await joinBoth(ada, adaInbox, bea, beaInbox);
+
+    outsider.send(json({ type: "ready", ready: true }));
+    expect(JSON.parse(await outsiderInbox.next())).toEqual({
+      type: "error",
+      code: "not-in-room",
+      message: "Not in a room",
+    });
+
+    const adaSeesReady = adaInbox.next();
+    const beaSeesReady = beaInbox.next();
+    ada.send(json({ type: "ready", ready: true, extra: true }));
+    const ready = {
+      type: "players",
+      roomId: "AB12",
+      players: [
+        { id: "p1", name: "Ada", ready: true },
+        { id: "p2", name: "Bea" },
+      ],
+    };
+    expect(JSON.parse(await adaSeesReady)).toEqual(ready);
+    expect(JSON.parse(await beaSeesReady)).toEqual(ready);
+
+    const adaSeesClear = adaInbox.next();
+    const beaSeesClear = beaInbox.next();
+    ada.send(json({ type: "ready", ready: false }));
+    const cleared = {
+      type: "players",
+      roomId: "AB12",
+      players: [
+        { id: "p1", name: "Ada" },
+        { id: "p2", name: "Bea" },
+      ],
+    };
+    expect(JSON.parse(await adaSeesClear)).toEqual(cleared);
+    expect(JSON.parse(await beaSeesClear)).toEqual(cleared);
+
+    ada.send(json({ type: "ready" }));
+    expect(JSON.parse(await adaInbox.next())).toEqual({
+      type: "error",
+      code: "malformed",
+      message: "Ready requires a boolean",
+    });
+
+    const adaSeesReadyAgain = adaInbox.next();
+    const beaSeesReadyAgain = beaInbox.next();
+    ada.send(json({ type: "ready", ready: true }));
+    expect(JSON.parse(await adaSeesReadyAgain)).toEqual(ready);
+    expect(JSON.parse(await beaSeesReadyAgain)).toEqual(ready);
+
+    const adaSeesRace = adaInbox.next();
+    const beaSeesRace = beaInbox.next();
+    bea.send(json({ type: "start" }));
+    expect(JSON.parse(await adaSeesRace)).toEqual({
+      type: "race-start",
+      roomId: "AB12",
+      snippet: chosen,
+      startsAt: now + RACE_COUNTDOWN_MS,
+    });
+    expect(JSON.parse(await beaSeesRace)).toEqual({
+      type: "race-start",
+      roomId: "AB12",
+      snippet: chosen,
+      startsAt: now + RACE_COUNTDOWN_MS,
+    });
+    expect(running.registry.listPlayers("AB12")).toEqual(ready.players);
+    expect(running.registry.raceState("AB12").phase).toBe("countdown");
+  });
 });
 
 async function joinBoth(

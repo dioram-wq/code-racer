@@ -92,5 +92,36 @@ describe("RaceStandings", () => {
     expect(html).toContain('data-finished="true"');
     expect(html).not.toContain("Ada");
     expect(html).not.toContain(">4/16<");
+    expect(html).not.toContain("data-ready");
+  });
+
+  it("says ready or not ready on the lobby list, before a snippet length is known", () => {
+    const marked: StandingPlayer = { id: "bea", name: "Bea", position: 0, finished: false, ready: true };
+    const rows = otherPlayerRows([ada, marked], undefined, "ada");
+    const html = renderToStaticMarkup(createElement(RaceStandings, { rows }));
+
+    expect(rows).toEqual([
+      {
+        id: "bea",
+        name: "Bea",
+        bar: "----------------",
+        filled: 0,
+        position: 0,
+        length: undefined,
+        finished: false,
+        ready: true,
+        status: "0",
+      },
+    ]);
+    expect(html).toContain('data-ready="true"');
+    expect(html).toContain(">ready<");
+    expect(html).not.toContain("not ready");
+    expect(html).not.toContain("Ada");
+
+    const waiting = otherPlayerRows([bea], undefined, undefined);
+    const lobby = renderToStaticMarkup(createElement(RaceStandings, { rows: waiting }));
+    expect(waiting[0]?.ready).toBe(false);
+    expect(lobby).toContain('data-ready="false"');
+    expect(lobby).toContain(">not ready<");
   });
 });

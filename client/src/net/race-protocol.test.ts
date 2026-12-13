@@ -187,6 +187,36 @@ describe("parseServerRoomMessage", () => {
       expect(parseServerRoomMessage(JSON.stringify(message))).toBeUndefined();
     }
   });
+
+  it("parses a ready mark and ignores a mark that is not a boolean", () => {
+    expect(
+      parseServerRoomMessage(
+        JSON.stringify({
+          type: "players",
+          roomId: "ab12",
+          players: [
+            { id: "ada", name: "Ada", ready: true, host: true },
+            { id: "bea", name: "Bea", ready: false },
+          ],
+          extra: true,
+        }),
+      ),
+    ).toEqual({
+      type: "players",
+      roomId: "AB12",
+      players: [{ id: "ada", name: "Ada", ready: true }, bea],
+    });
+
+    expect(
+      parseServerRoomMessage(
+        JSON.stringify({
+          type: "players",
+          roomId: "AB12",
+          players: [{ id: "ada", name: "Ada", ready: "yes" }],
+        }),
+      ),
+    ).toBeUndefined();
+  });
 });
 
 describe("applyServerRoomMessage", () => {
@@ -564,10 +594,56 @@ describe("applyServerRoomMessage", () => {
       { id: "bea", name: "Bea", position: 0, finished: false },
     ]);
   });
+
+  it("stores a ready mark, keeps it through progress and a new race, and drops it when cleared", () => {
+    const marked = applyServerRoomMessage(
+      createRaceRoomState(),
+      playersFrame([
+        { id: "ada", name: "Ada", ready: true },
+        { id: "bea", name: "Bea", ready: false },
+      ]),
+    );
+    expect(marked.players).toEqual([
+      { id: "ada", name: "Ada", position: 0, finished: false, ready: true },
+      { id: "bea", name: "Bea", position: 0, finished: false },
+    ]);
+    expect(
+      applyServerRoomMessage(
+        marked,
+        playersFrame([
+          { id: "ada", name: "Ada", ready: true },
+          bea,
+        ]),
+      ),
+    ).toBe(marked);
+
+    const moved = applyServerRoomMessage(marked, progressFrame("ada", 1, false));
+    expect(moved.players[0]).toEqual({
+      id: "ada",
+      name: "Ada",
+      position: 1,
+      finished: false,
+      ready: true,
+    });
+
+    const restarted = applyServerRoomMessage(moved, raceStartFrame());
+    expect(restarted.players).toEqual([
+      { id: "ada", name: "Ada", position: 0, finished: false, ready: true },
+      { id: "bea", name: "Bea", position: 0, finished: false },
+    ]);
+    expect(restarted.snippet).toEqual(snippet);
+
+    const cleared = applyServerRoomMessage(restarted, playersFrame([ada, bea]));
+    expect(cleared.players).toEqual([
+      { id: "ada", name: "Ada", position: 0, finished: false },
+      { id: "bea", name: "Bea", position: 0, finished: false },
+    ]);
+    expect(applyServerRoomMessage(cleared, playersFrame([ada, bea]))).toBe(cleared);
+  });
 });
 
 function playersFrame(
-  players: readonly { readonly id: string; readonly name: string }[],
+  players: readonly { readonly id: string; readonly name: string; readonly ready?: boolean }[],
   roomId = "AB12",
 ): string {
   return JSON.stringify({ type: "players", roomId, players });

@@ -156,6 +156,19 @@ describe("stepRoomSession", () => {
     }
   });
 
+  it("sends a ready mark only after the join is acknowledged", () => {
+    const opened = open();
+    expect(quiet(opened, { type: "ready", ready: true })).toBe(true);
+
+    const joined = apply(opened, players("AB12", [member("Ab-1", "Ada")]));
+    const ready = stepRoomSession(joined, { type: "ready", ready: true }, join);
+    expect(ready.state).toBe(joined);
+    expect(ready.send.map(parse)).toEqual([{ type: "ready", ready: true }]);
+    expect(stepRoomSession(joined, { type: "ready", ready: false }, join).send.map(parse)).toEqual([
+      { type: "ready", ready: false },
+    ]);
+  });
+
   it("sends an incorrect-insertion count with progress and stays quiet when it is unusable", () => {
     const joined = apply(open(), players("AB12", [member("Ab-1", "Ada")]));
 

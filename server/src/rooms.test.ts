@@ -333,6 +333,55 @@ describe("joinOrCreate", () => {
   });
 });
 
+describe("setReady", () => {
+  it("marks a player ready and then clears that mark", () => {
+    const registry = createRoomRegistry();
+    const code = twoPlayers(registry);
+
+    expect(registry.listPlayers(code)).toEqual([ada, bea]);
+    expect(registry.setReady(code, ada.id, true).players).toEqual([
+      { id: "ada", name: "Ada", ready: true },
+      bea,
+    ]);
+    expect(registry.setReady(`  ${code.toLowerCase()}  `, ada.id, true).players).toEqual([
+      { id: "ada", name: "Ada", ready: true },
+      bea,
+    ]);
+    expect(registry.setReady(code, ada.id, false).players).toEqual([ada, bea]);
+    expect(registry.listPlayers(code)).toEqual([ada, bea]);
+  });
+
+  it("does not require the mark to start a race, and does not clear it", () => {
+    const registry = createRoomRegistry({
+      now: () => 1_000,
+      pickSnippet: () => passage("js-sum"),
+    });
+    const code = twoPlayers(registry);
+    registry.setReady(code, bea.id, true);
+
+    registry.startRace(code);
+
+    expect(registry.raceState(code).phase).toBe("countdown");
+    expect(registry.listPlayers(code)).toEqual([ada, { id: "bea", name: "Bea", ready: true }]);
+  });
+
+  it("rejects a player or a room that is not there, and a mark that is not a boolean", () => {
+    const registry = createRoomRegistry();
+    const code = twoPlayers(registry);
+
+    expect(() => registry.setReady(code, "cy", true)).toThrow(
+      expect.objectContaining({ code: "not-in-room" }),
+    );
+    expect(() => registry.setReady("missing", ada.id, true)).toThrow(
+      expect.objectContaining({ code: "room-not-found" }),
+    );
+    expect(() => registry.setReady(code, ada.id, "yes" as unknown as boolean)).toThrow(
+      expect.objectContaining({ code: "invalid-player" }),
+    );
+    expect(registry.listPlayers(code)).toEqual([ada, bea]);
+  });
+});
+
 describe("startRace", () => {
   const chosen = passage("js-sum");
 
