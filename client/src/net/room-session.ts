@@ -46,6 +46,7 @@ export type RoomSessionEvent =
   | { readonly type: "close" }
   | { readonly type: "leave" }
   | { readonly type: "start" }
+  | { readonly type: "ready"; readonly ready: boolean }
   | { readonly type: "progress"; readonly position: number; readonly errors?: number };
 
 export interface RoomSessionStep {
@@ -124,9 +125,9 @@ export function createRoomSession(selfId: string): RoomSessionState {
  *
  * `open` sends `join` once. A `players` frame that lists `selfId` in this
  * room marks the session joined and clears an error. A later list that drops
- * this id leaves the socket open but no longer joined. `start` and `progress`
- * are sent only after that. `leave` sends `leave` once the socket is open and
- * then closes the session. `close` records a disconnect unless the session
+ * this id leaves the socket open but no longer joined. `start`, `ready`, and
+ * `progress` are sent only after that. `leave` sends `leave` once the socket
+ * is open and then closes the session. `close` records a disconnect unless the session
  * was already closed. The same state is returned when nothing changes.
  */
 export function stepRoomSession(
@@ -145,6 +146,8 @@ export function stepRoomSession(
       return leaveRoom(state);
     case "start":
       return sendStart(state);
+    case "ready":
+      return sendReady(state, event.ready);
     case "progress":
       return sendProgress(state, event.position, event.errors);
   }
@@ -278,6 +281,13 @@ function sendStart(state: RoomSessionState): RoomSessionStep {
     return quiet(state);
   }
   return { state, send: [JSON.stringify({ type: "start" })] };
+}
+
+function sendReady(state: RoomSessionState, ready: boolean): RoomSessionStep {
+  if (state.phase !== "joined" || typeof ready !== "boolean") {
+    return quiet(state);
+  }
+  return { state, send: [JSON.stringify({ type: "ready", ready })] };
 }
 
 function sendProgress(

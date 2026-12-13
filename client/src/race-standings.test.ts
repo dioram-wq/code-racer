@@ -40,6 +40,7 @@ describe("otherPlayerRows", () => {
       position: 8,
       length: 16,
       finished: false,
+      ready: false,
       status: "8/16",
     });
   });

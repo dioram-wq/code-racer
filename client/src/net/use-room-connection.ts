@@ -40,6 +40,8 @@ export interface RoomConnection {
   /** Present only after the server has listed this socket. */
   readonly link: RaceRoomLink | undefined;
   readonly start: () => void;
+  /** Asks the server to mark this socket ready or not ready. */
+  readonly setReady: (ready: boolean) => void;
   readonly leave: () => void;
 }
 
@@ -153,6 +155,13 @@ export function useRoomConnection(request: RoomJoinRequest | undefined): RoomCon
     }
   }, [applyStep]);
 
+  const setReady = useCallback((ready: boolean) => {
+    const socket = socketRef.current;
+    if (socket !== null) {
+      applyStep(socket, { type: "ready", ready });
+    }
+  }, [applyStep]);
+
   const leave = useCallback(() => {
     const socket = socketRef.current;
     if (socket !== null) {
@@ -192,6 +201,7 @@ export function useRoomConnection(request: RoomJoinRequest | undefined): RoomCon
     notice: state?.notice,
     link,
     start,
+    setReady,
     leave,
   };
 }

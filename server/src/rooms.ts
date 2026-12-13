@@ -21,8 +21,9 @@ import {
  * names are trimmed to at most 24 characters. A blank name is stored as
  * player. A name already used in the room is stored with a suffix such as
  * " (2)", shortened when needed so it still fits, so the player list and the
- * results can tell those players apart. A room
- * with at least `MIN_RACE_PLAYERS` can start one race: the registry picks a
+ * results can tell those players apart. Each player can mark ready or not
+ * ready. A join starts not ready, and that mark is not required to start. A
+ * room with at least `MIN_RACE_PLAYERS` can start one race: the registry picks a
  * snippet, stores a countdown, and then reports that race as racing once
  * `startsAt` is reached. While the race is racing, a player can report how
  * many characters they have typed. That position cannot pass the snippet or
@@ -66,6 +67,11 @@ const MAX_ALLOCATION_ATTEMPTS = 32;
 export interface Player {
   readonly id: string;
   readonly name: string;
+  /**
+   * True after `setReady`. Absent when this player has not marked ready,
+   * including a player who just joined.
+   */
+  readonly ready?: boolean;
 }
 
 export interface Room {
@@ -154,6 +160,12 @@ export interface RoomRegistry {
   /** Players currently in the room, in join order. */
   listPlayers(code: string): readonly Player[];
   /**
+   * Marks `playerId` ready or not ready and returns the room.
+   * A player who just joined is not ready. The same mark again leaves the
+   * stored list unchanged. Starting a race does not read or clear it.
+   */
+  setReady(code: string, playerId: string, ready: boolean): Room;
+  /**
    * Picks a snippet and stores a countdown on the room. Rejects when a race
    * is already stored or the room has fewer than `MIN_RACE_PLAYERS`.
    */
@@ -231,7 +243,7 @@ export function createRoomRegistry(options?: CreateRoomRegistryOptions): RoomReg
   function snapshot(room: MutableRoom): Room {
     return {
       code: room.code,
-      players: room.players.map((player) => ({ id: player.id, name: player.name })),
+      players: room.players.map((player) => copyPlayer(player)),
     };
   }
 
@@ -335,6 +347,25 @@ export function createRoomRegistry(options?: CreateRoomRegistryOptions): RoomReg
 
     listPlayers(code: string): readonly Player[] {
       return snapshot(requireRoom(code)).players;
+    },
+
+    setReady(code: string, playerId: string, ready: boolean): Room {
+      const room = requireRoom(code);
+      if (typeof ready !== "boolean") {
+        throw new RoomRegistryError("invalid-player", "Ready must be a boolean");
+      }
+      const id = readMemberId(room, playerId);
+      const index = room.players.findIndex((player) => player.id === id);
+      const current = room.players[index];
+      if (current === undefined) {
+        throw new RoomRegistryError("not-in-room", `Player ${id} is not in room ${room.code}`);
+      }
+      if ((current.ready === true) !== ready) {
+        room.players[index] = ready
+          ? { id: current.id, name: current.name, ready: true }
+          : { id: current.id, name: current.name };
+      }
+      return snapshot(room);
     },
 
     startRace(code: string): RoomRace {
@@ -447,6 +478,14 @@ export function createRoomRegistry(options?: CreateRoomRegistryOptions): RoomReg
       return results;
     },
   };
+}
+
+/** A list entry. `ready` is included only after the player has marked it. */
+function copyPlayer(player: Player): Player {
+  if (player.ready === true) {
+    return { id: player.id, name: player.name, ready: true };
+  }
+  return { id: player.id, name: player.name };
 }
 
 function emptyRoom(code: string, players: Player[]): MutableRoom {

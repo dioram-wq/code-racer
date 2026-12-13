@@ -4,7 +4,8 @@
  * `progressMessage` turns the typing cursor into the progress report the
  * server accepts. `applyServerRoomMessage` folds a server frame into the
  * players still in the room, the race snippet, and each player's position
- * and finished flag. A `race-results` frame stores that finishing order,
+ * and finished flag. A player who has marked ready keeps `ready` on that
+ * view. A `race-results` frame stores that finishing order,
  * including accuracy and anyone who did not finish, and returns the room to
  * idle: the snippet is cleared and every player goes back to the start, so
  * another race can be started. The next race-start, or a player list for a
@@ -37,6 +38,8 @@ export interface RacePlayerProgress {
   readonly position: number;
   /** The `finished` flag from the latest accepted progress broadcast. */
   readonly finished: boolean;
+  /** True when the latest player list marked this player ready. Absent otherwise. */
+  readonly ready?: true;
 }
 
 /**
@@ -131,8 +134,10 @@ export function parseServerRoomMessage(raw: string): ServerRoomMessage | undefin
  * Folds one parsed server message into the room.
  *
  * A `players` frame replaces the roster in broadcast order. Someone who is
- * gone loses their progress. Someone new starts at 0. A `race-start` stores
- * the snippet and sets every remaining player back to 0. A `progress` frame
+ * gone loses their progress. Someone new starts at 0. `ready` follows that
+ * list: true when the broadcast says so, and dropped when it does not. A
+ * `race-start` stores the snippet and sets every remaining player back to 0.
+ * A `progress` frame
  * stores that player's position and finished flag when they are still in the
  * room, the room matches, and the position does not move backward or run
  * past the snippet. A `race-results` frame stores that finishing order, clears
@@ -177,7 +182,7 @@ function applyPlayers(
   const previous = new Map(state.players.map((player) => [player.id, player]));
   const players = announced.map((player) => {
     if (roomChanged) {
-      return atStart(player.id, player.name);
+      return atStart(player.id, player.name, player.ready === true);
     }
     return keptPlayer(player, previous.get(player.id));
   });
@@ -206,7 +211,9 @@ function applyRaceStart(
     return state;
   }
   const players = state.players.map((player) =>
-    player.position === 0 && !player.finished ? player : atStart(player.id, player.name),
+    player.position === 0 && !player.finished
+      ? player
+      : atStart(player.id, player.name, player.ready === true),
   );
   if (
     state.roomId === roomId &&
@@ -229,7 +236,9 @@ function applyRaceResults(
     return state;
   }
   const players = state.players.map((player) =>
-    player.position === 0 && !player.finished ? player : atStart(player.id, player.name),
+    player.position === 0 && !player.finished
+      ? player
+      : atStart(player.id, player.name, player.ready === true),
   );
   if (
     state.roomId === roomId &&
@@ -260,12 +269,13 @@ function applyProgress(state: RaceRoomState, message: ProgressFields): RaceRoomS
   }
   const players = state.players.map((player, playerIndex) =>
     playerIndex === index
-      ? {
-          id: current.id,
-          name: current.name,
-          position: message.position,
-          finished: message.finished,
-        }
+      ? progressPlayer(
+          current.id,
+          current.name,
+          message.position,
+          message.finished,
+          current.ready === true,
+        )
       : player,
   );
   return {
@@ -288,22 +298,31 @@ function keptPlayer(
   player: RoomPlayer,
   existing: RacePlayerProgress | undefined,
 ): RacePlayerProgress {
+  const ready = player.ready === true;
   if (existing === undefined) {
-    return atStart(player.id, player.name);
+    return atStart(player.id, player.name, ready);
   }
-  if (existing.name === player.name) {
+  if (existing.name === player.name && (existing.ready === true) === ready) {
     return existing;
   }
-  return {
-    id: player.id,
-    name: player.name,
-    position: existing.position,
-    finished: existing.finished,
-  };
+  return progressPlayer(player.id, player.name, existing.position, existing.finished, ready);
 }
 
-function atStart(id: string, name: string): RacePlayerProgress {
-  return { id, name, position: 0, finished: false };
+function atStart(id: string, name: string, ready = false): RacePlayerProgress {
+  return progressPlayer(id, name, 0, false, ready);
+}
+
+function progressPlayer(
+  id: string,
+  name: string,
+  position: number,
+  finished: boolean,
+  ready: boolean,
+): RacePlayerProgress {
+  if (ready) {
+    return { id, name, position, finished, ready: true };
+  }
+  return { id, name, position, finished };
 }
 
 function samePlayers(
@@ -484,7 +503,13 @@ function readPlayer(value: unknown): RoomPlayer | undefined {
   if (id.length === 0 || name === undefined) {
     return undefined;
   }
-  return { id, name };
+  if (value.ready === undefined || value.ready === false) {
+    return { id, name };
+  }
+  if (value.ready !== true) {
+    return undefined;
+  }
+  return { id, name, ready: true };
 }
 
 function readSnippet(value: unknown): Snippet | undefined {

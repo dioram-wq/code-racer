@@ -160,6 +160,16 @@ body {
   color: var(--text);
 }
 
+.room-ready,
+.standings-ready {
+  color: var(--dim);
+}
+
+.room-ready[data-ready="true"],
+.standings-ready[data-ready="true"] {
+  color: var(--green);
+}
+
 .room-invite {
   color: var(--dim);
 }

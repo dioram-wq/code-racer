@@ -153,7 +153,7 @@ describe("parseClientRoomMessage", () => {
       error: {
         type: "error",
         code: "malformed",
-        message: "Expected type join, leave, start, or progress",
+        message: "Expected type join, leave, start, progress, or ready",
       },
     });
     expect(parseClientRoomMessage(JSON.stringify({ type: "join", name: "Ada" }))).toEqual({

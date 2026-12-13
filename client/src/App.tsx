@@ -175,6 +175,9 @@ export function App() {
   });
   const { others, room } = progress;
   const joined = connection.phase === "joined";
+  const selfReady = room.players.some(
+    (player) => player.id === connection.selfId && player.ready === true,
+  );
   joinedRoomRef.current = joined ? connection.roomId : undefined;
   const passageLocked = racePassageIsOnScreen(race, room.snippet, joined);
   const adoptedStartsAt = useRef<number | undefined>(undefined);
@@ -489,6 +492,11 @@ export function App() {
     screenRef.current?.focus();
   }
 
+  function markReady() {
+    connection.setReady(!selfReady);
+    screenRef.current?.focus();
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (
       event.target instanceof HTMLElement &&
@@ -586,6 +594,8 @@ export function App() {
         onJoin={joinRoom}
         onStart={startRace}
         onLeave={leaveRoom}
+        ready={selfReady}
+        onReady={joined ? markReady : undefined}
         inviteStatus={
           inviteCopy !== undefined && inviteCopy.roomId === connection.roomId
             ? inviteCopy.text

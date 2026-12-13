@@ -4,7 +4,8 @@
  * The fraction is `position / length`, floored onto a fixed row of cells.
  * A finished player fills the row. Before a snippet is known the row stays
  * empty and the status is the raw position, because there is nothing to
- * scale it against.
+ * scale it against. Before a snippet is known, the row also says whether
+ * that player has marked ready.
  */
 
 /** Cells in one bar, filled with `#` then padded with `-`. */
@@ -16,6 +17,8 @@ export interface StandingPlayer {
   readonly name: string;
   readonly position: number;
   readonly finished: boolean;
+  /** True when this player has marked ready. Absent means they have not. */
+  readonly ready?: boolean;
 }
 
 /** One row the race screen can render. */
@@ -29,6 +32,8 @@ export interface OtherPlayerRow {
   /** Snippet length. Absent before the race-start frame. */
   readonly length: number | undefined;
   readonly finished: boolean;
+  /** True when this player has marked ready. */
+  readonly ready: boolean;
   /** `8/40`, `done`, or the raw position when the snippet length is unknown. */
   readonly status: string;
 }
@@ -58,6 +63,7 @@ export function otherPlayerRows(
       position: player.position,
       length: snippetLength,
       finished: player.finished,
+      ready: player.ready === true,
       status: statusLabel(player.position, snippetLength, player.finished),
     });
   }
@@ -80,6 +86,11 @@ export function RaceStandings({ rows }: { readonly rows: readonly OtherPlayerRow
             data-finished={row.finished ? "true" : "false"}
           >
             <span className="standings-name">{row.name}</span>
+            {row.length === undefined ? (
+              <span className="standings-ready" data-ready={row.ready ? "true" : "false"}>
+                {row.ready ? "ready" : "not ready"}
+              </span>
+            ) : null}
             <span className="standings-bar" aria-hidden="true">
               [{row.bar}]
             </span>

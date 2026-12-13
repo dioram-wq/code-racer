@@ -1,11 +1,14 @@
 /**
  * JSON messages for a multiplayer room.
  *
- * The client sends `join`, `leave`, `start`, and `progress`. A join may
+ * The client sends `join`, `leave`, `start`, `ready`, and `progress`. A join may
  * include a player id the client already knows; otherwise the server assigns
  * one. The server broadcasts `players` to the sockets still in the room when
- * membership changes, and broadcasts `race-start` (a snippet and the instant
- * typing begins) when a race is started. While that race is running, each
+ * membership changes, and again when a player marks ready or not ready. A
+ * player who has marked ready is listed with `ready: true`. The field is
+ * absent until then. Joining starts not ready, and starting a race does not
+ * read that mark. The server broadcasts `race-start` (a snippet and the
+ * instant typing begins) when a race is started. While that race is running, each
  * accepted `progress` report is broadcast to the same sockets. A player who
  * joins during the countdown or the race receives that `race-start` and one
  * `progress` frame for each accepted position, on their socket only. When
@@ -47,6 +50,7 @@ export type ClientRoomMessage =
   | JoinRoomMessage
   | LeaveRoomMessage
   | StartRaceMessage
+  | SetReadyMessage
   | ReportProgressMessage;
 
 export interface JoinRoomMessage {
@@ -72,6 +76,16 @@ export interface StartRaceMessage {
 }
 
 /**
+ * Marks this socket ready or not ready.
+ *
+ * The server answers with a `players` broadcast. A race does not wait for it.
+ */
+export interface SetReadyMessage {
+  readonly type: "ready";
+  readonly ready: boolean;
+}
+
+/**
  * How far this player has typed. `position` counts characters in the snippet,
  * from 0 through `snippet.code.length`. `errors`, when present, is how many
  * incorrect insertions they have made. A backspace does not reduce it.
@@ -86,10 +100,16 @@ export interface ReportProgressMessage {
   readonly errors?: number;
 }
 
-/** One player in a `players` broadcast. The server assigns `id`. */
+/**
+ * One player in a `players` broadcast. The server assigns `id`.
+ *
+ * `ready` is true after that player marks ready. It is absent when they
+ * have not, including a player who just joined.
+ */
 export interface RoomPlayer {
   readonly id: string;
   readonly name: string;
+  readonly ready?: boolean;
 }
 
 /** Server → client. */
@@ -318,9 +338,10 @@ export function normalizePlayerId(playerId: string): string | undefined {
 /**
  * Reads one client payload. A successful `join` carries the canonical room
  * id and the base name from `playerNameBase`, plus a player id when the
- * client sent one that `normalizePlayerId` accepts. A successful `progress`
- * carries a non-negative integer position, and `errors` when the client sent
- * a non-negative integer count of incorrect insertions. Extra fields are ignored.
+ * client sent one that `normalizePlayerId` accepts. A successful `ready`
+ * carries a boolean. A successful `progress` carries a non-negative integer
+ * position, and `errors` when the client sent a non-negative integer count
+ * of incorrect insertions. Extra fields are ignored.
  */
 export function parseClientRoomMessage(raw: string): ParseClientRoomMessageResult {
   let value: unknown;
@@ -343,8 +364,11 @@ export function parseClientRoomMessage(raw: string): ParseClientRoomMessageResul
   if (record.type === "progress") {
     return parseProgress(record);
   }
+  if (record.type === "ready") {
+    return parseReady(record);
+  }
   if (record.type !== "join") {
-    return malformed("Expected type join, leave, start, or progress");
+    return malformed("Expected type join, leave, start, progress, or ready");
   }
   if (typeof record.roomId !== "string" || typeof record.name !== "string") {
     return malformed("Join requires roomId and name strings");
@@ -393,6 +417,13 @@ function readJoinPlayerId(value: unknown): JoinPlayerIdResult {
     };
   }
   return { ok: true, value: playerId };
+}
+
+function parseReady(record: Record<string, unknown>): ParseClientRoomMessageResult {
+  if (typeof record.ready !== "boolean") {
+    return malformed("Ready requires a boolean");
+  }
+  return { ok: true, message: { type: "ready", ready: record.ready } };
 }
 
 function parseProgress(record: Record<string, unknown>): ParseClientRoomMessageResult {

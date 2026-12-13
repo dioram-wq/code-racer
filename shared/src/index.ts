@@ -62,5 +62,6 @@ export type {
   RoomErrorCode,
   RoomPlayer,
   ServerRoomMessage,
+  SetReadyMessage,
   StartRaceMessage,
 } from "./room-messages.js";

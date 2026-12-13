@@ -26,13 +26,18 @@ import {
  * WebSocket rooms on the HTTP server.
  *
  * A client joins with `{ "type": "join", "roomId", "name" }`, leaves with
- * `{ "type": "leave" }`, starts a race with `{ "type": "start" }`, and reports
- * a character position with `{ "type": "progress", "position" }`. That report
+ * `{ "type": "leave" }`, starts a race with `{ "type": "start" }`, marks
+ * ready with `{ "type": "ready", "ready" }`, and reports a character position
+ * with `{ "type": "progress", "position" }`. That report
  * may include `errors`, the incorrect insertions to score when the race ends.
+ * A ready mark is stored on that player and the room's player list is
+ * broadcast again. `ready` is true on the list when the player has marked
+ * it, and absent when they have not. Joining starts not ready. A race does
+ * not wait for the mark and does not clear it.
  * A join may include `playerId`. That id is used when it is present and still free;
  * otherwise the server assigns one. Closing the socket leaves too. The first
  * join for a room id creates the room in the in-memory registry. Every
- * membership change is broadcast as
+ * membership change, and every accepted ready mark, is broadcast as
  * `{ "type": "players", "roomId", "players" }` to the sockets still in that
  * room, in join order. A successful start picks a snippet, stores a countdown
  * on the room, and broadcasts `{ "type": "race-start", "roomId", "snippet",
@@ -54,7 +59,7 @@ import {
  * when the client sent one, and a server-assigned id when it did not.
  */
 
-/** Largest accepted frame. A join, leave, start, or progress is a few dozen bytes. */
+/** Largest accepted frame. A join, leave, start, ready, or progress is a few dozen bytes. */
 const MAX_MESSAGE_BYTES = 16 * 1024;
 
 export interface AttachRoomServerOptions {
@@ -143,7 +148,29 @@ export function attachRoomServer(
       reportProgress(socket, parsed.message.position, parsed.message.errors);
       return;
     }
+    if (parsed.message.type === "ready") {
+      markReady(socket, parsed.message.ready);
+      return;
+    }
     join(socket, parsed.message.roomId, parsed.message.name, parsed.message.playerId);
+  }
+
+  function markReady(socket: WebSocket, ready: boolean): void {
+    const current = membership.get(socket);
+    if (current === undefined) {
+      send(socket, { type: "error", code: "not-in-room", message: "Not in a room" });
+      return;
+    }
+    try {
+      registry.setReady(current.roomId, current.playerId, ready);
+    } catch (error: unknown) {
+      if (error instanceof RoomRegistryError) {
+        send(socket, registryError(error));
+        return;
+      }
+      throw error;
+    }
+    broadcastPlayers(current.roomId);
   }
 
   function reportProgress(socket: WebSocket, position: number, errors: number | undefined): void {

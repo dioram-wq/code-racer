@@ -1,8 +1,9 @@
 /**
  * The room row on the race screen: a name and a room id, then the joined
  * room. Once joined, the row shows that room id and a command that copies
- * an invite link (`?room=<id>`). The socket lives in `useRoomConnection`.
- * This component only renders.
+ * an invite link (`?room=<id>`). While the room is waiting, it also shows
+ * whether this player is ready and a command to switch that mark. The socket
+ * lives in `useRoomConnection`. This component only renders.
  */
 
 import type { MouseEvent } from "react";
@@ -27,6 +28,8 @@ export function RoomJoin({
   onLeave,
   inviteStatus,
   onCopyInvite,
+  ready,
+  onReady,
 }: {
   readonly mode: RoomJoinMode;
   readonly roomId: string | undefined;
@@ -45,9 +48,15 @@ export function RoomJoin({
   readonly inviteStatus?: string | undefined;
   /** Copies the invite link. Absent until the screen can write one. */
   readonly onCopyInvite?: () => void;
+  /** This player's mark. Absent is not ready. Shown with `onReady` while waiting. */
+  readonly ready?: boolean | undefined;
+  /** Switches this player's ready mark. Absent until the room is waiting. */
+  readonly onReady?: (() => void) | undefined;
 }) {
   const joining = normalizeRoomId(pendingRoom) ?? pendingRoom.trim();
   const invite = mode === "joined" && roomId !== undefined ? roomInviteQuery(roomId) : undefined;
+  const showReady = mode === "joined" && canStart && onReady !== undefined;
+  const readyMark = ready === true;
   return (
     <div className="room-panel">
       {mode === "joined" ? (
@@ -56,6 +65,11 @@ export function RoomJoin({
           <span className="room-status">
             {roomId} · {name}
           </span>
+          {showReady ? (
+            <span className="room-ready" data-ready={readyMark ? "true" : "false"}>
+              {readyMark ? "ready" : "not ready"}
+            </span>
+          ) : null}
           {invite !== undefined && onCopyInvite !== undefined ? (
             <>
               <span className="room-invite">{invite}</span>
@@ -73,6 +87,17 @@ export function RoomJoin({
                 </span>
               ) : null}
             </>
+          ) : null}
+          {showReady ? (
+            <button
+              type="button"
+              className="room-action"
+              aria-pressed={readyMark}
+              onMouseDown={keepFocus}
+              onClick={onReady}
+            >
+              {readyMark ? "not ready" : "ready"}
+            </button>
           ) : null}
           {canStart ? (
             <button type="button" className="room-action" onMouseDown={keepFocus} onClick={onStart}>
