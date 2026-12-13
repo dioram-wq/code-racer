@@ -46,7 +46,7 @@ export type RoomSessionEvent =
   | { readonly type: "close" }
   | { readonly type: "leave" }
   | { readonly type: "start" }
-  | { readonly type: "progress"; readonly position: number };
+  | { readonly type: "progress"; readonly position: number; readonly errors?: number };
 
 export interface RoomSessionStep {
   readonly state: RoomSessionState;
@@ -146,7 +146,7 @@ export function stepRoomSession(
     case "start":
       return sendStart(state);
     case "progress":
-      return sendProgress(state, event.position);
+      return sendProgress(state, event.position, event.errors);
   }
 }
 
@@ -280,11 +280,20 @@ function sendStart(state: RoomSessionState): RoomSessionStep {
   return { state, send: [JSON.stringify({ type: "start" })] };
 }
 
-function sendProgress(state: RoomSessionState, position: number): RoomSessionStep {
+function sendProgress(
+  state: RoomSessionState,
+  position: number,
+  errors: number | undefined,
+): RoomSessionStep {
   if (state.phase !== "joined" || !Number.isSafeInteger(position) || position < 0) {
     return quiet(state);
   }
-  return { state, send: [JSON.stringify({ type: "progress", position })] };
+  if (errors !== undefined && (!Number.isSafeInteger(errors) || errors < 0)) {
+    return quiet(state);
+  }
+  const message =
+    errors === undefined ? { type: "progress", position } : { type: "progress", position, errors };
+  return { state, send: [JSON.stringify(message)] };
 }
 
 function quiet(state: RoomSessionState): RoomSessionStep {

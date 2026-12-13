@@ -1025,16 +1025,20 @@ describe("room sockets", () => {
         {
           playerId: "p2",
           name: "Bea",
+          finished: true,
           place: 1,
           timeMs: 12_000,
           wpm: calculateWpm(length, 12_000),
+          accuracy: 100,
         },
         {
           playerId: "p1",
           name: "Ada",
+          finished: true,
           place: 2,
           timeMs: 18_000,
           wpm: calculateWpm(length, 18_000),
+          accuracy: 100,
         },
       ],
     };
@@ -1104,9 +1108,11 @@ describe("room sockets", () => {
         {
           playerId: "p1",
           name: "Ada",
+          finished: true,
           place: 1,
           timeMs: 9_000,
           wpm: calculateWpm(length, 9_000),
+          accuracy: 100,
         },
       ],
     });

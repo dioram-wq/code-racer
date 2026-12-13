@@ -42,6 +42,11 @@ export interface RaceProgressOptions {
   readonly link?: RaceRoomLink | undefined;
   /** Local typing cursor. */
   readonly cursor: number;
+  /**
+   * Incorrect insertions still counted after backspace.
+   * Sent with the cursor so the server can score accuracy.
+   */
+  readonly errors: number;
   /** Id of the snippet on screen. */
   readonly passageId: string;
 }
@@ -53,7 +58,7 @@ export interface RaceProgress {
 
 /** Fold `frames` and report `cursor` while `link` is connected. */
 export function useRaceProgress(options: RaceProgressOptions): RaceProgress {
-  const { link, cursor, passageId } = options;
+  const { link, cursor, errors, passageId } = options;
   const [room, setRoom] = useState(createRaceRoomState);
   const frames = link?.frames;
   const sendRef = useRef(link?.send);
@@ -125,7 +130,7 @@ export function useRaceProgress(options: RaceProgressOptions): RaceProgress {
       const interval =
         race !== undefined && cursor === race.length ? 0 : PROGRESS_REPORT_INTERVAL_MS;
       const mono = performance.now();
-      const step = observeProgressCursor(reporter.current, cursor, mono, interval);
+      const step = observeProgressCursor(reporter.current, cursor, mono, interval, errors);
       reporter.current = step.reporter;
       if (step.message !== undefined) {
         sendRef.current?.(step.message);
@@ -137,7 +142,7 @@ export function useRaceProgress(options: RaceProgressOptions): RaceProgress {
 
     arm();
     return clearTimer;
-  }, [connected, cursor, passageId, racePassageId, raceLength, startsAt, raceKey]);
+  }, [connected, cursor, errors, passageId, racePassageId, raceLength, startsAt, raceKey]);
 
   return {
     room,

@@ -8,7 +8,9 @@
  * such cursor goes out immediately. Another one before the interval has
  * elapsed is held, and the newest of those is what `flushProgressReport`
  * sends once the interval ends. An interval of 0 sends every cursor that is
- * ahead, which is how the finish is reported without waiting.
+ * ahead, which is how the finish is reported without waiting. A caller can
+ * pass the incorrect-insertion count with the cursor. That count is sent
+ * with the position, including when a held cursor is flushed.
  *
  * `progressSendGate` is the other half. It stays closed until the passage on
  * screen is the race snippet and `startsAt` has been reached, so a countdown
@@ -84,6 +86,11 @@ export interface ProgressReporter {
   readonly held: number | undefined;
   /** Clock reading when `sent` was handed off. */
   readonly sentAt: number | undefined;
+  /**
+   * Incorrect insertions to send with the next position.
+   * Absent until a caller passes a count.
+   */
+  readonly errors?: number;
 }
 
 /** A reporter that has not sent anything. A new race starts from here. */
@@ -117,11 +124,13 @@ export function observeProgressCursor(
   cursor: number,
   now: number,
   intervalMs: number = PROGRESS_REPORT_INTERVAL_MS,
+  errors?: number,
 ): ProgressReport {
   if (!Number.isSafeInteger(cursor) || cursor < 0 || !Number.isFinite(now)) {
     return idle(reporter);
   }
   const interval = validInterval(intervalMs);
+  const mistakes = acceptedErrors(errors, reporter.errors);
 
   const sent = reporter.sent;
   if (sent !== undefined && cursor <= sent) {
@@ -129,7 +138,7 @@ export function observeProgressCursor(
       return idle(reporter);
     }
     return {
-      reporter: { sent, held: undefined, sentAt: reporter.sentAt },
+      reporter: dropHeld(reporter),
       message: undefined,
       flushAt: undefined,
     };
@@ -142,18 +151,18 @@ export function observeProgressCursor(
   const sentAt = reporter.sentAt;
   if (sentAt === undefined || now >= sentAt + interval) {
     return {
-      reporter: { sent: cursor, held: undefined, sentAt: now },
-      message: { type: "progress", position: cursor },
+      reporter: markSent(cursor, now, mistakes),
+      message: progressFrame(cursor, mistakes),
       flushAt: undefined,
     };
   }
 
-  if (reporter.held === cursor) {
+  if (reporter.held === cursor && reporter.errors === mistakes) {
     return { reporter, message: undefined, flushAt: sentAt + interval };
   }
 
   return {
-    reporter: { sent, held: cursor, sentAt },
+    reporter: markHeld(reporter, cursor, mistakes),
     message: undefined,
     flushAt: sentAt + interval,
   };
@@ -181,8 +190,8 @@ export function flushProgressReport(
     return { reporter, message: undefined, flushAt: sentAt + interval };
   }
   return {
-    reporter: { sent: held, held: undefined, sentAt: now },
-    message: { type: "progress", position: held },
+    reporter: markSent(held, now, reporter.errors),
+    message: progressFrame(held, reporter.errors),
     flushAt: undefined,
   };
 }
@@ -196,4 +205,59 @@ function validInterval(intervalMs: number): number {
     return PROGRESS_REPORT_INTERVAL_MS;
   }
   return intervalMs;
+}
+
+/**
+ * The mistake count to attach to this cursor.
+ *
+ * An omitted or unusable count keeps the one already stored. A usable count
+ * replaces it, including zero.
+ */
+function acceptedErrors(
+  errors: number | undefined,
+  previous: number | undefined,
+): number | undefined {
+  if (errors === undefined || !Number.isSafeInteger(errors) || errors < 0) {
+    return previous;
+  }
+  return errors;
+}
+
+function progressFrame(position: number, errors: number | undefined): ReportProgressMessage {
+  if (errors === undefined) {
+    return { type: "progress", position };
+  }
+  return { type: "progress", position, errors };
+}
+
+function markSent(sent: number, sentAt: number, errors: number | undefined): ProgressReporter {
+  const reporter: ProgressReporter = { sent, held: undefined, sentAt };
+  if (errors === undefined) {
+    return reporter;
+  }
+  return { ...reporter, errors };
+}
+
+function markHeld(
+  reporter: ProgressReporter,
+  held: number,
+  errors: number | undefined,
+): ProgressReporter {
+  const next: ProgressReporter = { sent: reporter.sent, held, sentAt: reporter.sentAt };
+  if (errors === undefined) {
+    return next;
+  }
+  return { ...next, errors };
+}
+
+function dropHeld(reporter: ProgressReporter): ProgressReporter {
+  const next: ProgressReporter = {
+    sent: reporter.sent,
+    held: undefined,
+    sentAt: reporter.sentAt,
+  };
+  if (reporter.errors === undefined) {
+    return next;
+  }
+  return { ...next, errors: reporter.errors };
 }

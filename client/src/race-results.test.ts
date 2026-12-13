@@ -4,8 +4,24 @@ import { describe, expect, it } from "vitest";
 import { RaceResults, resultRows } from "./race-results.js";
 
 const places = [
-  { playerId: "bea", name: "Bea", place: 1, timeMs: 12_100, wpm: 40.5 },
-  { playerId: "ada", name: "Ada", place: 2, timeMs: 61_500, wpm: 26.4 },
+  {
+    playerId: "bea",
+    name: "Bea",
+    finished: true,
+    place: 1,
+    timeMs: 12_100,
+    wpm: 40.5,
+    accuracy: 96.4,
+  },
+  {
+    playerId: "ada",
+    name: "Ada",
+    finished: true,
+    place: 2,
+    timeMs: 61_500,
+    wpm: 26.4,
+    accuracy: 100,
+  },
 ] as const;
 
 describe("resultRows", () => {
@@ -14,21 +30,27 @@ describe("resultRows", () => {
       {
         playerId: "bea",
         name: "Bea",
+        finished: true,
         place: 1,
         timeMs: 12_100,
         wpm: 40.5,
+        accuracy: 96.4,
         timeLabel: "12.1s",
         wpmLabel: "41",
+        accuracyLabel: "96%",
         self: false,
       },
       {
         playerId: "ada",
         name: "Ada",
+        finished: true,
         place: 2,
         timeMs: 61_500,
         wpm: 26.4,
+        accuracy: 100,
         timeLabel: "1:01.5",
         wpmLabel: "26",
+        accuracyLabel: "100%",
         self: true,
       },
     ]);
@@ -41,12 +63,26 @@ describe("resultRows", () => {
 
   it("labels a finish at the start as zero", () => {
     const [row] = resultRows(
-      [{ playerId: "ada", name: "Ada", place: 1, timeMs: 0, wpm: 0 }],
+      [
+        {
+          playerId: "ada",
+          name: "Ada",
+          finished: true,
+          place: 1,
+          timeMs: 0,
+          wpm: 0,
+          accuracy: 0,
+        },
+      ],
       "ada",
     );
 
-    expect(row?.timeLabel).toBe("0.0s");
-    expect(row?.wpmLabel).toBe("0");
+    expect(row?.finished).toBe(true);
+    if (row?.finished) {
+      expect(row.timeLabel).toBe("0.0s");
+      expect(row.wpmLabel).toBe("0");
+      expect(row.accuracyLabel).toBe("0%");
+    }
     expect(row?.self).toBe(true);
   });
 

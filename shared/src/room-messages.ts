@@ -10,8 +10,9 @@
  * joins during the countdown or the race receives that `race-start` and one
  * `progress` frame for each accepted position, on their socket only. When
  * the race ends, the server broadcasts `race-results` (finishing order, time,
- * and words per minute) and the room can start another race. The server
- * sends `error` only to the socket that sent a message it cannot apply.
+ * words per minute, and accuracy, then anyone still in the room who did not
+ * finish) and the room can start another race. The server sends `error` only
+ * to the socket that sent a message it cannot apply.
  *
  * Room ids are 1 to 16 letters or digits, matched without case. Typed ids may
  * use every digit, including characters a generated room code leaves out.
@@ -72,11 +73,17 @@ export interface StartRaceMessage {
 
 /**
  * How far this player has typed. `position` counts characters in the snippet,
- * from 0 through `snippet.code.length`.
+ * from 0 through `snippet.code.length`. `errors`, when present, is how many
+ * incorrect insertions they have made. A backspace does not reduce it.
  */
 export interface ReportProgressMessage {
   readonly type: "progress";
   readonly position: number;
+  /**
+   * Incorrect insertions, including ones later deleted.
+   * Absent when the client did not send a count.
+   */
+  readonly errors?: number;
 }
 
 /** One player in a `players` broadcast. The server assigns `id`. */
@@ -123,26 +130,50 @@ export interface ProgressRoomMessage {
 }
 
 /**
- * One finisher in a `race-results` broadcast.
+ * One player in a `race-results` broadcast.
+ *
+ * Finishers come first, in finishing order. A player still in the room who
+ * had not finished when the time limit ended the race follows them, with
+ * `finished` false. A player who left is omitted.
+ */
+export type RaceResultEntry = FinishedRaceResult | UnfinishedRaceResult;
+
+/**
+ * A player who reached the end of the snippet.
  *
  * `place` is 1 for the first player to finish. `timeMs` is how long after
  * `startsAt` that finish was accepted. `wpm` is the shared words-per-minute
- * figure for the whole snippet over that time, and it is not rounded.
+ * figure for the whole snippet over that time. `accuracy` is the shared
+ * accuracy figure: the snippet length over that length plus the incorrect
+ * insertions this player reported. Neither figure is rounded.
  */
-export interface RaceResultEntry {
+export interface FinishedRaceResult {
   readonly playerId: string;
   readonly name: string;
+  readonly finished: true;
   readonly place: number;
   readonly timeMs: number;
   readonly wpm: number;
+  readonly accuracy: number;
+}
+
+/**
+ * A player still in the room when the time limit ended the race.
+ *
+ * They have no place, time, or score. The race screen shows them as dnf.
+ */
+export interface UnfinishedRaceResult {
+  readonly playerId: string;
+  readonly name: string;
+  readonly finished: false;
 }
 
 /**
  * Sent to every socket still in the room when the race ends.
  *
- * `results` is finishing order. A player who left, or who had not finished
- * when the time limit ended the race, is omitted. An empty list means the
- * race ended and nobody finished. The room is waiting after this frame.
+ * `results` lists finishers, then anyone still in the room who had not
+ * finished. An empty list means the race ended with nobody left in the room.
+ * The room is waiting after this frame.
  */
 export interface RaceResultsRoomMessage {
   readonly type: "race-results";
@@ -288,7 +319,8 @@ export function normalizePlayerId(playerId: string): string | undefined {
  * Reads one client payload. A successful `join` carries the canonical room
  * id and the base name from `playerNameBase`, plus a player id when the
  * client sent one that `normalizePlayerId` accepts. A successful `progress`
- * carries a non-negative integer position. Extra fields are ignored.
+ * carries a non-negative integer position, and `errors` when the client sent
+ * a non-negative integer count of incorrect insertions. Extra fields are ignored.
  */
 export function parseClientRoomMessage(raw: string): ParseClientRoomMessageResult {
   let value: unknown;
@@ -368,7 +400,17 @@ function parseProgress(record: Record<string, unknown>): ParseClientRoomMessageR
   if (typeof position !== "number" || !Number.isSafeInteger(position) || position < 0) {
     return malformed("Progress requires a non-negative integer position");
   }
-  return { ok: true, message: { type: "progress", position } };
+  if (record.errors === undefined) {
+    return { ok: true, message: { type: "progress", position } };
+  }
+  if (
+    typeof record.errors !== "number" ||
+    !Number.isSafeInteger(record.errors) ||
+    record.errors < 0
+  ) {
+    return malformed("Progress errors must be a non-negative integer");
+  }
+  return { ok: true, message: { type: "progress", position, errors: record.errors } };
 }
 
 function malformed(message: string): ParseClientRoomMessageResult {

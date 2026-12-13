@@ -23,26 +23,30 @@ const startsAt = 1700000003000;
 
 describe("progressMessage", () => {
   it("reports the cursor before any keystroke", () => {
-    expect(progressMessage(createTypingState("ab"))).toEqual({ type: "progress", position: 0 });
+    expect(progressMessage(createTypingState("ab"))).toEqual({
+      type: "progress",
+      position: 0,
+      errors: 0,
+    });
   });
 
   it("counts mistakes, newlines, and tabs", () => {
     const typed = typeText(createTypingState("a\n\tb"), "x\n\t");
 
-    expect(progressMessage(typed)).toEqual({ type: "progress", position: 3 });
+    expect(progressMessage(typed)).toEqual({ type: "progress", position: 3, errors: 1 });
   });
 
   it("follows the cursor when a character is deleted", () => {
     const typed = typeText(createTypingState("ab"), "a");
 
-    expect(progressMessage(backspace(typed))).toEqual({ type: "progress", position: 0 });
+    expect(progressMessage(backspace(typed))).toEqual({ type: "progress", position: 0, errors: 0 });
   });
 
   it("reports the target length when the passage is finished", () => {
     const done = typeText(createTypingState("ab"), "ab");
 
     expect(done.finished).toBe(true);
-    expect(progressMessage(done)).toEqual({ type: "progress", position: 2 });
+    expect(progressMessage(done)).toEqual({ type: "progress", position: 2, errors: 0 });
   });
 });
 
@@ -306,8 +310,17 @@ describe("applyServerRoomMessage", () => {
       type: "race-results",
       roomId: " ab12 ",
       results: [
-        { playerId: " bea ", name: "  Bea  ", place: 1, timeMs: 12_000, wpm: 40.5, extra: true },
-        { playerId: "ada", name: "Ada", place: 2, timeMs: 0, wpm: 0 },
+        {
+          playerId: " bea ",
+          name: "  Bea  ",
+          finished: true,
+          place: 1,
+          timeMs: 12_000,
+          wpm: 40.5,
+          accuracy: 100,
+          extra: true,
+        },
+        { playerId: "ada", name: "Ada", finished: true, place: 2, timeMs: 0, wpm: 0, accuracy: 100 },
       ],
       extra: 1,
     });
@@ -316,8 +329,16 @@ describe("applyServerRoomMessage", () => {
       type: "race-results",
       roomId: "AB12",
       results: [
-        { playerId: "bea", name: "Bea", place: 1, timeMs: 12_000, wpm: 40.5 },
-        { playerId: "ada", name: "Ada", place: 2, timeMs: 0, wpm: 0 },
+        {
+          playerId: "bea",
+          name: "Bea",
+          finished: true,
+          place: 1,
+          timeMs: 12_000,
+          wpm: 40.5,
+          accuracy: 100,
+        },
+        { playerId: "ada", name: "Ada", finished: true, place: 2, timeMs: 0, wpm: 0, accuracy: 100 },
       ],
     });
 
@@ -334,8 +355,8 @@ describe("applyServerRoomMessage", () => {
       snippet: undefined,
       startsAt: undefined,
       results: [
-        { playerId: "bea", name: "Bea", place: 1, timeMs: 12_000, wpm: 40.5 },
-        { playerId: "ada", name: "Ada", place: 2, timeMs: 0, wpm: 0 },
+        { playerId: "bea", name: "Bea", finished: true, place: 1, timeMs: 12_000, wpm: 40.5, accuracy: 100 },
+        { playerId: "ada", name: "Ada", finished: true, place: 2, timeMs: 0, wpm: 0, accuracy: 100 },
       ],
     });
     expect(applyServerRoomMessage(idle, raw)).toBe(idle);
@@ -355,7 +376,9 @@ describe("applyServerRoomMessage", () => {
     const elsewhere = JSON.stringify({
       type: "race-results",
       roomId: "CD34",
-      results: [{ playerId: "ada", name: "Ada", place: 1, timeMs: 1, wpm: 1 }],
+      results: [
+        { playerId: "ada", name: "Ada", finished: true, place: 1, timeMs: 1, wpm: 1, accuracy: 100 },
+      ],
     });
     expect(applyServerRoomMessage(moved, elsewhere)).toBe(moved);
 
@@ -413,8 +436,24 @@ describe("applyServerRoomMessage", () => {
 
   it("keeps the finishing order until the next race or another room", () => {
     const places = [
-      { playerId: "bea", name: "Bea", place: 1, timeMs: 12_000, wpm: 40.5 },
-      { playerId: "ada", name: "Ada", place: 2, timeMs: 18_000, wpm: 26.4 },
+      {
+        playerId: "bea",
+        name: "Bea",
+        finished: true as const,
+        place: 1,
+        timeMs: 12_000,
+        wpm: 40.5,
+        accuracy: 100,
+      },
+      {
+        playerId: "ada",
+        name: "Ada",
+        finished: true as const,
+        place: 2,
+        timeMs: 18_000,
+        wpm: 26.4,
+        accuracy: 100,
+      },
     ];
     const idle = applyServerRoomMessage(
       racing(),

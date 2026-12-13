@@ -734,9 +734,33 @@ describe("concludeRace", () => {
     const results = registry.concludeRace(code);
 
     expect(results).toEqual([
-      { playerId: "bea", name: "Bea", place: 1, timeMs: 10_000, wpm: calculateWpm(length, 10_000) },
-      { playerId: "cy", name: "Cy", place: 2, timeMs: 10_000, wpm: calculateWpm(length, 10_000) },
-      { playerId: "ada", name: "Ada", place: 3, timeMs: 25_000, wpm: calculateWpm(length, 25_000) },
+      {
+        playerId: "bea",
+        name: "Bea",
+        finished: true,
+        place: 1,
+        timeMs: 10_000,
+        wpm: calculateWpm(length, 10_000),
+        accuracy: 100,
+      },
+      {
+        playerId: "cy",
+        name: "Cy",
+        finished: true,
+        place: 2,
+        timeMs: 10_000,
+        wpm: calculateWpm(length, 10_000),
+        accuracy: 100,
+      },
+      {
+        playerId: "ada",
+        name: "Ada",
+        finished: true,
+        place: 3,
+        timeMs: 25_000,
+        wpm: calculateWpm(length, 25_000),
+        accuracy: 100,
+      },
     ]);
     expect(registry.raceState(code)).toEqual({ phase: "waiting" });
     expect(registry.listProgress(code)).toEqual([]);
@@ -762,8 +786,24 @@ describe("concludeRace", () => {
     registry.leave(code, cy.id);
 
     expect(registry.concludeRace(code)).toEqual([
-      { playerId: "ada", name: "Ada", place: 1, timeMs: 10_000, wpm: calculateWpm(length, 10_000) },
-      { playerId: "bea", name: "Bea", place: 2, timeMs: 16_000, wpm: calculateWpm(length, 16_000) },
+      {
+        playerId: "ada",
+        name: "Ada",
+        finished: true,
+        place: 1,
+        timeMs: 10_000,
+        wpm: calculateWpm(length, 10_000),
+        accuracy: 100,
+      },
+      {
+        playerId: "bea",
+        name: "Bea",
+        finished: true,
+        place: 2,
+        timeMs: 16_000,
+        wpm: calculateWpm(length, 16_000),
+        accuracy: 100,
+      },
     ]);
     expect(registry.raceState(code)).toEqual({ phase: "waiting" });
     expect(registry.listPlayers(code)).toEqual([ada, bea]);
@@ -794,9 +834,33 @@ describe("concludeRace", () => {
     registry.reportProgress(code, cy.id, length);
 
     expect(registry.concludeRace(`  ${code.toLowerCase()}  `)).toEqual([
-      { playerId: "ada", name: "Ada", place: 1, timeMs: 30_000, wpm: calculateWpm(length, 30_000) },
-      { playerId: "bea", name: "Bea", place: 2, timeMs: 36_000, wpm: calculateWpm(length, 36_000) },
-      { playerId: "cy", name: "Cy", place: 3, timeMs: 36_000, wpm: calculateWpm(length, 36_000) },
+      {
+        playerId: "ada",
+        name: "Ada",
+        finished: true,
+        place: 1,
+        timeMs: 30_000,
+        wpm: calculateWpm(length, 30_000),
+        accuracy: 100,
+      },
+      {
+        playerId: "bea",
+        name: "Bea",
+        finished: true,
+        place: 2,
+        timeMs: 36_000,
+        wpm: calculateWpm(length, 36_000),
+        accuracy: 100,
+      },
+      {
+        playerId: "cy",
+        name: "Cy",
+        finished: true,
+        place: 3,
+        timeMs: 36_000,
+        wpm: calculateWpm(length, 36_000),
+        accuracy: 100,
+      },
     ]);
   });
 
@@ -830,13 +894,29 @@ describe("concludeRace", () => {
     registry.reportProgress(code, bea.id, length);
 
     expect(registry.concludeRace(code)).toEqual([
-      { playerId: "ada", name: "Ada", place: 1, timeMs: 4_000, wpm: calculateWpm(length, 4_000) },
-      { playerId: "bea", name: "Bea", place: 2, timeMs: 7_000, wpm: calculateWpm(length, 7_000) },
+      {
+        playerId: "ada",
+        name: "Ada",
+        finished: true,
+        place: 1,
+        timeMs: 4_000,
+        wpm: calculateWpm(length, 4_000),
+        accuracy: 100,
+      },
+      {
+        playerId: "bea",
+        name: "Bea",
+        finished: true,
+        place: 2,
+        timeMs: 7_000,
+        wpm: calculateWpm(length, 7_000),
+        accuracy: 100,
+      },
     ]);
     expect(registry.raceState(code)).toEqual({ phase: "waiting" });
   });
 
-  it("ends at the time limit and omits anyone still typing", () => {
+  it("ends at the time limit and lists anyone still typing as not finished", () => {
     let time = 1_000;
     const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
     const code = twoPlayers(registry);
@@ -858,14 +938,23 @@ describe("concludeRace", () => {
 
     time = startsAt + RACE_LIMIT_MS;
     expect(registry.concludeRace(code)).toEqual([
-      { playerId: "ada", name: "Ada", place: 1, timeMs: 8_000, wpm: calculateWpm(length, 8_000) },
+      {
+        playerId: "ada",
+        name: "Ada",
+        finished: true,
+        place: 1,
+        timeMs: 8_000,
+        wpm: calculateWpm(length, 8_000),
+        accuracy: 100,
+      },
+      { playerId: "bea", name: "Bea", finished: false },
     ]);
     expect(registry.raceState(code)).toEqual({ phase: "waiting" });
     expect(registry.listPlayers(code)).toEqual([ada, bea]);
     expect(registry.startRace(code).startsAt).toBe(time + RACE_COUNTDOWN_MS);
   });
 
-  it("ends at the limit with an empty list when nobody finished", () => {
+  it("ends at the limit and lists everyone when nobody finished", () => {
     let time = 4_000;
     const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
     const code = twoPlayers(registry);
@@ -876,7 +965,10 @@ describe("concludeRace", () => {
     registry.reportProgress(code, ada.id, 2);
     time = startsAt + RACE_LIMIT_MS;
 
-    expect(registry.concludeRace(code)).toEqual([]);
+    expect(registry.concludeRace(code)).toEqual([
+      { playerId: "ada", name: "Ada", finished: false },
+      { playerId: "bea", name: "Bea", finished: false },
+    ]);
     expect(registry.raceState(code)).toEqual({ phase: "waiting" });
     expect(registry.listProgress(code)).toEqual([]);
     expect(registry.startRace(code).snippet).toEqual(snippet);
@@ -900,11 +992,21 @@ describe("concludeRace", () => {
       {
         playerId: "ada-2",
         name: "Ada (2)",
+        finished: true,
         place: 1,
         timeMs: 4_000,
         wpm: calculateWpm(length, 4_000),
+        accuracy: 100,
       },
-      { playerId: "ada", name: "Ada", place: 2, timeMs: 8_000, wpm: calculateWpm(length, 8_000) },
+      {
+        playerId: "ada",
+        name: "Ada",
+        finished: true,
+        place: 2,
+        timeMs: 8_000,
+        wpm: calculateWpm(length, 8_000),
+        accuracy: 100,
+      },
     ]);
   });
 

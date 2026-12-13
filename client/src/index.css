@@ -389,6 +389,10 @@ body {
   color: var(--amber);
 }
 
+.results-table tr[data-finished="false"] td {
+  color: var(--dim);
+}
+
 .results-table tr[data-self="true"] td {
   color: var(--amber);
 }

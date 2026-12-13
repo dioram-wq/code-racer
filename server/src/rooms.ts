@@ -1,4 +1,5 @@
 import {
+  calculateAccuracy,
   calculateWpm,
   isLanguage,
   normalizeRoomId,
@@ -28,11 +29,14 @@ import {
  * move backward, and reaching the end marks the player finished.
  * `listProgress` returns those accepted positions in join order, so a player
  * who arrives during the countdown or the race can be shown the current
- * standings. `concludeRace` ends that race once every player still in the
- * room has finished, or once it has run for `RACE_LIMIT_MS` after typing
- * begins. The standings use the shared words-per-minute formula on the
- * whole snippet and the finish time. The room is then waiting, so another
- * race can start. This module does not open a socket or read from the network.
+ * standings. A progress report may also carry how many incorrect insertions
+ * that player has made. `concludeRace` ends that race once every player still
+ * in the room has finished, or once it has run for `RACE_LIMIT_MS` after
+ * typing begins. Finishers are ordered by time, with words per minute for the
+ * whole snippet and accuracy for the snippet plus those incorrect insertions.
+ * Anyone still in the room who had not finished is listed after them. The room
+ * is then waiting, so another race can start. This module does not open a
+ * socket or read from the network.
  */
 
 /** Characters used in room codes. Omits 0, O, 1, I, and L. */
@@ -51,7 +55,8 @@ export const RACE_COUNTDOWN_MS = 3000;
  * How long a race may run after typing begins.
  *
  * A player who never finishes would otherwise hold the room. At this age
- * `concludeRace` ends it and keeps whoever has already finished.
+ * `concludeRace` ends it, keeps whoever has already finished, and lists
+ * anyone still in the room as not finished.
  */
 export const RACE_LIMIT_MS = 5 * 60 * 1000;
 
@@ -162,8 +167,15 @@ export interface RoomRegistry {
    * Records how far `playerId` has typed. The race must be racing. `position`
    * counts characters from 0 through the snippet length and cannot move
    * backward. The player is finished when it reaches the end of the snippet.
+   * `errors`, when passed, is how many incorrect insertions they have made.
+   * The room keeps the greater count. An omitted count leaves the stored one.
    */
-  reportProgress(code: string, playerId: string, position: number): PlayerProgress;
+  reportProgress(
+    code: string,
+    playerId: string,
+    position: number,
+    errors?: number,
+  ): PlayerProgress;
   /**
    * Accepted positions in the current race, in join order. A player who has
    * not reported is omitted. Empty when no race is stored or nobody has
@@ -172,11 +184,11 @@ export interface RoomRegistry {
   listProgress(code: string): readonly PlayerProgress[];
   /**
    * Ends the race when every player still in the room has finished, or when
-   * it has run for `RACE_LIMIT_MS` after `startsAt`. Returns those finishers
-   * in finishing order and leaves the room waiting. A player who left is
-   * omitted, and so is anyone still typing when the limit ends the race.
-   * Returns undefined when the race should keep going, or when no race is
-   * stored. An empty list means the race ended and nobody finished.
+   * it has run for `RACE_LIMIT_MS` after `startsAt`. Returns finishers in
+   * finishing order, then anyone still in the room who had not finished, and
+   * leaves the room waiting. A player who left is omitted. Returns undefined
+   * when the race should keep going, or when no race is stored. An empty list
+   * means the race ended with nobody left in the room.
    */
   concludeRace(code: string): readonly RaceResultEntry[] | undefined;
 }
@@ -193,6 +205,11 @@ interface MutableRoom {
   race: RoomRace | undefined;
   /** Accepted character position for each player who has reported one. */
   progress: Map<string, number>;
+  /**
+   * Greatest incorrect-insertion count accepted for each player.
+   * Cleared with the race, and dropped when that player leaves.
+   */
+  errors: Map<string, number>;
   /** First finish for each player still in the room. Cleared with the race. */
   finishes: Map<string, FinishMark>;
   /** Next `FinishMark.seq`. Earlier reports rank ahead when the clock matches. */
@@ -306,6 +323,7 @@ export function createRoomRegistry(options?: CreateRoomRegistryOptions): RoomReg
       }
       room.players.splice(index, 1);
       room.progress.delete(id);
+      room.errors.delete(id);
       room.finishes.delete(id);
       roomByPlayer.delete(id);
       if (room.players.length === 0) {
@@ -349,7 +367,12 @@ export function createRoomRegistry(options?: CreateRoomRegistryOptions): RoomReg
       return { phase, race };
     },
 
-    reportProgress(code: string, playerId: string, position: number): PlayerProgress {
+    reportProgress(
+      code: string,
+      playerId: string,
+      position: number,
+      errors?: number,
+    ): PlayerProgress {
       const room = requireRoom(code);
       const id = readMemberId(room, playerId);
       const cursor = readProgressPosition(position);
@@ -359,6 +382,7 @@ export function createRoomRegistry(options?: CreateRoomRegistryOptions): RoomReg
           "Progress must be a non-negative integer",
         );
       }
+      const mistakes = readProgressErrors(errors);
       const instant = readNow(now);
       if (room.race === undefined || instant < room.race.startsAt) {
         throw new RoomRegistryError("race-not-running", "No race is running in this room");
@@ -372,6 +396,12 @@ export function createRoomRegistry(options?: CreateRoomRegistryOptions): RoomReg
         throw new RoomRegistryError("invalid-progress", "Progress cannot move backward");
       }
       room.progress.set(id, cursor);
+      if (mistakes !== undefined) {
+        const previousErrors = room.errors.get(id) ?? 0;
+        if (mistakes > previousErrors) {
+          room.errors.set(id, mistakes);
+        }
+      }
       if (cursor === length && !room.finishes.has(id)) {
         room.finishes.set(id, { at: instant, seq: room.nextFinish });
         room.nextFinish += 1;
@@ -425,6 +455,7 @@ function emptyRoom(code: string, players: Player[]): MutableRoom {
     players,
     race: undefined,
     progress: new Map(),
+    errors: new Map(),
     finishes: new Map(),
     nextFinish: 0,
   };
@@ -433,16 +464,19 @@ function emptyRoom(code: string, players: Player[]): MutableRoom {
 function clearRace(room: MutableRoom): void {
   room.race = undefined;
   room.progress.clear();
+  room.errors.clear();
   room.finishes.clear();
   room.nextFinish = 0;
 }
 
 /**
- * Finishers still in the room, fastest first.
+ * Finishers still in the room, fastest first, then anyone who had not finished.
  *
  * The same finish time keeps the order the finishes were accepted. Words per
  * minute treat the whole snippet as correct, because a finish is the cursor
- * at the end of that snippet. The figure is not rounded.
+ * at the end of that snippet. Accuracy treats each stored incorrect insertion
+ * as one extra typed character. Neither figure is rounded. Players who did
+ * not finish stay in join order, after the finishers.
  */
 function standings(room: MutableRoom): RaceResultEntry[] {
   const race = room.race;
@@ -451,9 +485,11 @@ function standings(room: MutableRoom): RaceResultEntry[] {
   }
   const length = race.snippet.code.length;
   const ranked: { player: Player; mark: FinishMark }[] = [];
+  const unfinished: Player[] = [];
   for (const player of room.players) {
     const mark = room.finishes.get(player.id);
     if (mark === undefined) {
+      unfinished.push(player);
       continue;
     }
     ranked.push({ player, mark });
@@ -471,15 +507,35 @@ function standings(room: MutableRoom): RaceResultEntry[] {
       continue;
     }
     const timeMs = entry.mark.at - race.startsAt;
+    const mistakes = room.errors.get(entry.player.id) ?? 0;
     results.push({
       playerId: entry.player.id,
       name: entry.player.name,
+      finished: true,
       place: index + 1,
       timeMs,
       wpm: calculateWpm(length, timeMs),
+      accuracy: calculateAccuracy(length, length + mistakes),
     });
   }
+  for (const player of unfinished) {
+    results.push({ playerId: player.id, name: player.name, finished: false });
+  }
   return results;
+}
+
+/** `errors` from a progress report. Undefined when the client omitted it. */
+function readProgressErrors(errors: number | undefined): number | undefined {
+  if (errors === undefined) {
+    return undefined;
+  }
+  if (!Number.isSafeInteger(errors) || errors < 0) {
+    throw new RoomRegistryError(
+      "invalid-progress",
+      "Progress errors must be a non-negative integer",
+    );
+  }
+  return errors;
 }
 
 function readCodeLength(codeLength: number): number {

@@ -172,7 +172,12 @@ export function useRoomConnection(request: RoomJoinRequest | undefined): RoomCon
       send(message: ReportProgressMessage) {
         const socket = socketRef.current;
         if (socket !== null) {
-          applyStep(socket, { type: "progress", position: message.position });
+          applyStep(
+            socket,
+            message.errors === undefined
+              ? { type: "progress", position: message.position }
+              : { type: "progress", position: message.position, errors: message.errors },
+          );
         }
       },
     };

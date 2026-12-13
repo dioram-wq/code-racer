@@ -170,6 +170,7 @@ export function App() {
   const progress = useRaceProgress({
     link: connection.link,
     cursor: session.typing.cursor,
+    errors: session.typing.misses.length,
     passageId: session.snippet.id,
   });
   const { others, room } = progress;

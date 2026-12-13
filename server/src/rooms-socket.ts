@@ -27,8 +27,9 @@ import {
  *
  * A client joins with `{ "type": "join", "roomId", "name" }`, leaves with
  * `{ "type": "leave" }`, starts a race with `{ "type": "start" }`, and reports
- * a character position with `{ "type": "progress", "position" }`. A join may
- * include `playerId`. That id is used when it is present and still free;
+ * a character position with `{ "type": "progress", "position" }`. That report
+ * may include `errors`, the incorrect insertions to score when the race ends.
+ * A join may include `playerId`. That id is used when it is present and still free;
  * otherwise the server assigns one. Closing the socket leaves too. The first
  * join for a room id creates the room in the in-memory registry. Every
  * membership change is broadcast as
@@ -43,7 +44,9 @@ import {
  * the room is not sent those frames again. When every player still in the
  * room has finished, or the race reaches `RACE_LIMIT_MS` after typing
  * begins, the room is sent `{ "type": "race-results", "roomId", "results" }`
- * and the race is cleared so another one can start. A message that cannot
+ * and the race is cleared so another one can start. Those results are the
+ * finishers, with words per minute and accuracy, then anyone still in the
+ * room who had not finished. A message that cannot
  * be applied is answered with `{ "type": "error", "code", "message" }` on
  * that socket only.
  *
@@ -137,13 +140,13 @@ export function attachRoomServer(
       return;
     }
     if (parsed.message.type === "progress") {
-      reportProgress(socket, parsed.message.position);
+      reportProgress(socket, parsed.message.position, parsed.message.errors);
       return;
     }
     join(socket, parsed.message.roomId, parsed.message.name, parsed.message.playerId);
   }
 
-  function reportProgress(socket: WebSocket, position: number): void {
+  function reportProgress(socket: WebSocket, position: number, errors: number | undefined): void {
     const current = membership.get(socket);
     if (current === undefined) {
       send(socket, { type: "error", code: "not-in-room", message: "Not in a room" });
@@ -151,7 +154,7 @@ export function attachRoomServer(
     }
     let progress: PlayerProgress;
     try {
-      progress = registry.reportProgress(current.roomId, current.playerId, position);
+      progress = registry.reportProgress(current.roomId, current.playerId, position, errors);
     } catch (error: unknown) {
       if (error instanceof RoomRegistryError) {
         send(socket, registryError(error));

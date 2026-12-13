@@ -4,10 +4,11 @@
  * `progressMessage` turns the typing cursor into the progress report the
  * server accepts. `applyServerRoomMessage` folds a server frame into the
  * players still in the room, the race snippet, and each player's position
- * and finished flag. A `race-results` frame stores that finishing order and
- * returns the room to idle: the snippet is cleared and every player goes
- * back to the start, so another race can be started. The next race-start,
- * or a player list for a different room, clears those places. A frame that
+ * and finished flag. A `race-results` frame stores that finishing order,
+ * including accuracy and anyone who did not finish, and returns the room to
+ * idle: the snippet is cleared and every player goes back to the start, so
+ * another race can be started. The next race-start, or a player list for a
+ * different room, clears those places. A frame that
  * is not valid JSON, or not a players, race-start, progress, race-results,
  * or error message, is ignored.
  *
@@ -45,7 +46,7 @@ export interface RacePlayerProgress {
  * Players who have not reported progress are at position 0. `results` stays
  * unset until a race-results frame for this room, and is cleared when the
  * next race starts or the room changes. An empty list means that race ended
- * and nobody finished.
+ * with nobody left in the room. A player who did not finish is in the list.
  */
 export interface RaceRoomState {
   readonly roomId: string | undefined;
@@ -84,11 +85,12 @@ export function createRaceRoomState(): RaceRoomState {
  *
  * `position` is the cursor: how many characters of the target are in the
  * buffer, including mistakes, newlines, and tabs. Backspace moves it
- * backward. The server rejects a position behind the last one it accepted,
- * and this function does not hide that.
+ * backward. `errors` is the miss log: incorrect insertions, still counted
+ * after backspace. The server rejects a position behind the last one it
+ * accepted, and this function does not hide that.
  */
 export function progressMessage(state: TypingState): ReportProgressMessage {
-  return { type: "progress", position: state.cursor };
+  return { type: "progress", position: state.cursor, errors: state.misses.length };
 }
 
 /**
@@ -332,16 +334,31 @@ function sameResults(
     if (
       current === undefined ||
       next === undefined ||
-      current.playerId !== next.playerId ||
-      current.name !== next.name ||
-      current.place !== next.place ||
-      current.timeMs !== next.timeMs ||
-      current.wpm !== next.wpm
+      !sameResult(current, next)
     ) {
       return false;
     }
   }
   return true;
+}
+
+function sameResult(current: RaceResultEntry, next: RaceResultEntry): boolean {
+  if (
+    current.playerId !== next.playerId ||
+    current.name !== next.name ||
+    current.finished !== next.finished
+  ) {
+    return false;
+  }
+  if (!current.finished || !next.finished) {
+    return true;
+  }
+  return (
+    current.place === next.place &&
+    current.timeMs === next.timeMs &&
+    current.wpm === next.wpm &&
+    current.accuracy === next.accuracy
+  );
 }
 
 function sameSnippet(left: Snippet | undefined, right: Snippet): boolean {
@@ -418,19 +435,20 @@ function readRaceResult(value: unknown): RaceResultEntry | undefined {
   }
   const playerId = readPlayerId(value.playerId);
   const name = typeof value.name === "string" ? normalizePlayerName(value.name) : undefined;
+  if (playerId === undefined || name === undefined || typeof value.finished !== "boolean") {
+    return undefined;
+  }
+  if (!value.finished) {
+    return { playerId, name, finished: false };
+  }
   const place = readPlace(value.place);
   const timeMs = readNonNegativeFinite(value.timeMs);
   const wpm = readNonNegativeFinite(value.wpm);
-  if (
-    playerId === undefined ||
-    name === undefined ||
-    place === undefined ||
-    timeMs === undefined ||
-    wpm === undefined
-  ) {
+  const accuracy = readAccuracy(value.accuracy);
+  if (place === undefined || timeMs === undefined || wpm === undefined || accuracy === undefined) {
     return undefined;
   }
-  return { playerId, name, place, timeMs, wpm };
+  return { playerId, name, finished: true, place, timeMs, wpm, accuracy };
 }
 
 function parseError(record: Record<string, unknown>): ServerRoomMessage | undefined {
@@ -516,6 +534,13 @@ function readNonNegativeInteger(value: unknown): number | undefined {
 
 function readNonNegativeFinite(value: unknown): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    return undefined;
+  }
+  return value;
+}
+
+function readAccuracy(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) {
     return undefined;
   }
   return value;
