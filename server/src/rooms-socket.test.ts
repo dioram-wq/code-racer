@@ -1,5 +1,11 @@
 import { createServer, type Server } from "node:http";
-import { calculateWpm, getSnippet, playerIdErrorMessage, type Snippet } from "@code-racer/shared";
+import {
+  calculateAccuracy,
+  calculateWpm,
+  getSnippet,
+  playerIdErrorMessage,
+  type Snippet,
+} from "@code-racer/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket, { type WebSocketServer } from "ws";
 import { createApp } from "./app.js";
@@ -1063,6 +1069,81 @@ describe("room sockets", () => {
       phase: "countdown",
       race: { snippet: clock.snippet, startsAt: againAt },
     });
+  });
+
+  it("broadcasts accuracy from the incorrect insertions on a progress report", async () => {
+    const clock = movableClock();
+    const running = await start({ registry: clock.registry });
+    const ada = await connect(running);
+    const bea = await connect(running);
+    const adaInbox = new Inbox(ada);
+    const beaInbox = new Inbox(bea);
+    await joinBoth(ada, adaInbox, bea, beaInbox);
+
+    const adaSeesRace = adaInbox.next();
+    const beaSeesRace = beaInbox.next();
+    ada.send(json({ type: "start" }));
+    await adaSeesRace;
+    await beaSeesRace;
+
+    const length = clock.snippet.code.length;
+    const startsAt = 20_000 + RACE_COUNTDOWN_MS;
+    clock.at(startsAt + 12_000);
+    const adaSeesBea = adaInbox.next();
+    const beaSeesFinish = beaInbox.next();
+    bea.send(json({ type: "progress", position: length, errors: 2, extra: true }));
+    const beaFinished = {
+      type: "progress",
+      roomId: "AB12",
+      playerId: "p2",
+      position: length,
+      finished: true,
+    };
+    expect(JSON.parse(await adaSeesBea)).toEqual(beaFinished);
+    expect(JSON.parse(await beaSeesFinish)).toEqual(beaFinished);
+    expect(running.registry.raceState("AB12").phase).toBe("racing");
+
+    clock.at(startsAt + 18_000);
+    const adaSeesFinish = adaInbox.next();
+    const beaSeesAda = beaInbox.next();
+    ada.send(json({ type: "progress", position: length, errors: 0 }));
+    const adaFinished = {
+      type: "progress",
+      roomId: "AB12",
+      playerId: "p1",
+      position: length,
+      finished: true,
+    };
+    expect(JSON.parse(await adaSeesFinish)).toEqual(adaFinished);
+    expect(JSON.parse(await beaSeesAda)).toEqual(adaFinished);
+
+    const results = {
+      type: "race-results",
+      roomId: "AB12",
+      results: [
+        {
+          playerId: "p2",
+          name: "Bea",
+          finished: true,
+          place: 1,
+          timeMs: 12_000,
+          wpm: calculateWpm(length, 12_000),
+          accuracy: calculateAccuracy(length, length + 2),
+        },
+        {
+          playerId: "p1",
+          name: "Ada",
+          finished: true,
+          place: 2,
+          timeMs: 18_000,
+          wpm: calculateWpm(length, 18_000),
+          accuracy: 100,
+        },
+      ],
+    };
+    expect(JSON.parse(await adaInbox.next())).toEqual(results);
+    expect(JSON.parse(await beaInbox.next())).toEqual(results);
+    expect(running.registry.raceState("AB12")).toEqual({ phase: "waiting" });
   });
 
   it("broadcasts results when a player leaves and everyone remaining has finished", async () => {

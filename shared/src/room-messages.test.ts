@@ -84,6 +84,23 @@ describe("parseClientRoomMessage", () => {
     });
   });
 
+  it("parses an incorrect-insertion count and ignores extra fields", () => {
+    expect(
+      parseClientRoomMessage(JSON.stringify({ type: "progress", position: 4, errors: 0, roomId: "AB" })),
+    ).toEqual({
+      ok: true,
+      message: { type: "progress", position: 4, errors: 0 },
+    });
+    expect(
+      parseClientRoomMessage(
+        JSON.stringify({ type: "progress", position: 12, errors: Number.MAX_SAFE_INTEGER }),
+      ),
+    ).toEqual({
+      ok: true,
+      message: { type: "progress", position: 12, errors: Number.MAX_SAFE_INTEGER },
+    });
+  });
+
   it("rejects a progress position that is not a non-negative integer", () => {
     const error = {
       type: "error",
@@ -100,6 +117,20 @@ describe("parseClientRoomMessage", () => {
       ok: false,
       error,
     });
+  });
+
+  it("rejects an incorrect-insertion count that is not a non-negative integer", () => {
+    const error = {
+      type: "error",
+      code: "malformed",
+      message: "Progress errors must be a non-negative integer",
+    };
+    for (const errors of [-1, 1.5, "2", null, true, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(parseClientRoomMessage(JSON.stringify({ type: "progress", position: 4, errors }))).toEqual({
+        ok: false,
+        error,
+      });
+    }
   });
 
   it("rejects malformed payloads", () => {

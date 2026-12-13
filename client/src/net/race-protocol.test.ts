@@ -42,6 +42,13 @@ describe("progressMessage", () => {
     expect(progressMessage(backspace(typed))).toEqual({ type: "progress", position: 0, errors: 0 });
   });
 
+  it("keeps incorrect insertions after they are backspaced", () => {
+    const corrected = typeText(backspace(typeText(createTypingState("ab"), "x")), "a");
+
+    expect(corrected.cursor).toBe(1);
+    expect(progressMessage(corrected)).toEqual({ type: "progress", position: 1, errors: 1 });
+  });
+
   it("reports the target length when the passage is finished", () => {
     const done = typeText(createTypingState("ab"), "ab");
 
@@ -371,6 +378,41 @@ describe("applyServerRoomMessage", () => {
     ]);
   });
 
+  it("stores a player who did not finish after the finishers", () => {
+    const raw = JSON.stringify({
+      type: "race-results",
+      roomId: "AB12",
+      results: [
+        {
+          playerId: "bea",
+          name: "Bea",
+          finished: true,
+          place: 1,
+          timeMs: 12_000,
+          wpm: 40.5,
+          accuracy: 90,
+          extra: true,
+        },
+        { playerId: "ada", name: "Ada", finished: false, place: 9, wpm: 10 },
+      ],
+    });
+    const idle = applyServerRoomMessage(racing(), raw);
+
+    expect(idle.results).toEqual([
+      {
+        playerId: "bea",
+        name: "Bea",
+        finished: true,
+        place: 1,
+        timeMs: 12_000,
+        wpm: 40.5,
+        accuracy: 90,
+      },
+      { playerId: "ada", name: "Ada", finished: false },
+    ]);
+    expect(applyServerRoomMessage(idle, raw)).toBe(idle);
+  });
+
   it("ignores race results that do not belong to this room or cannot be read", () => {
     const moved = applyServerRoomMessage(racing(), progressFrame("ada", 1, false));
     const elsewhere = JSON.stringify({
@@ -414,6 +456,33 @@ describe("applyServerRoomMessage", () => {
         ],
       },
       { type: "race-results", roomId: "ab-12", results: [] },
+      {
+        type: "race-results",
+        roomId: "AB12",
+        results: [{ playerId: "ada", name: "Ada", finished: true, place: 1, timeMs: 1, wpm: 1 }],
+      },
+      {
+        type: "race-results",
+        roomId: "AB12",
+        results: [
+          {
+            playerId: "ada",
+            name: "Ada",
+            finished: true,
+            place: 1,
+            timeMs: 1,
+            wpm: 1,
+            accuracy: 100.1,
+          },
+        ],
+      },
+      {
+        type: "race-results",
+        roomId: "AB12",
+        results: [
+          { playerId: "ada", name: "Ada", finished: "yes", place: 1, timeMs: 1, wpm: 1, accuracy: 100 },
+        ],
+      },
     ];
     for (const message of bad) {
       const raw = JSON.stringify(message);

@@ -156,6 +156,19 @@ describe("stepRoomSession", () => {
     }
   });
 
+  it("sends an incorrect-insertion count with progress and stays quiet when it is unusable", () => {
+    const joined = apply(open(), players("AB12", [member("Ab-1", "Ada")]));
+
+    expect(
+      stepRoomSession(joined, { type: "progress", position: 4, errors: 2 }, join).send.map(parse),
+    ).toEqual([{ type: "progress", position: 4, errors: 2 }]);
+    expect(
+      stepRoomSession(joined, { type: "progress", position: 4, errors: 0 }, join).send.map(parse),
+    ).toEqual([{ type: "progress", position: 4, errors: 0 }]);
+    expect(quiet(joined, { type: "progress", position: 4, errors: -1 })).toBe(true);
+    expect(quiet(joined, { type: "progress", position: 4, errors: 1.5 })).toBe(true);
+  });
+
   it("drops this socket when a later player list leaves it out", () => {
     const joined = joinRoom();
     const dropped = apply(joined, players("AB12", [member("bea", "Bea")]));

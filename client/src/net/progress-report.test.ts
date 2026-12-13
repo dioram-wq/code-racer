@@ -115,6 +115,37 @@ describe("observeProgressCursor", () => {
     expect(forward.flushAt).toBe(PROGRESS_REPORT_INTERVAL_MS);
   });
 
+  it("sends the incorrect-insertion count with the cursor, including one that was held", () => {
+    const first = observeProgressCursor(
+      createProgressReporter(),
+      1,
+      0,
+      PROGRESS_REPORT_INTERVAL_MS,
+      0,
+    );
+    const held = observeProgressCursor(
+      first.reporter,
+      3,
+      10,
+      PROGRESS_REPORT_INTERVAL_MS,
+      2,
+    );
+    const flushed = flushProgressReport(held.reporter, PROGRESS_REPORT_INTERVAL_MS);
+    const again = observeProgressCursor(
+      flushed.reporter,
+      4,
+      PROGRESS_REPORT_INTERVAL_MS * 2,
+      undefined,
+      -1,
+    );
+
+    expect(first.message).toEqual({ type: "progress", position: 1, errors: 0 });
+    expect(held.message).toBeUndefined();
+    expect(held.reporter.errors).toBe(2);
+    expect(flushed.message).toEqual({ type: "progress", position: 3, errors: 2 });
+    expect(again.message).toEqual({ type: "progress", position: 4, errors: 2 });
+  });
+
   it("sends the finish immediately when the caller uses a zero interval", () => {
     const sent = observeProgressCursor(createProgressReporter(), 1, 0);
     const held = observeProgressCursor(sent.reporter, 2, 10);

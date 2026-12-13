@@ -89,6 +89,12 @@ describe("resultRows", () => {
   it("returns no rows when nobody finished", () => {
     expect(resultRows([], "ada")).toEqual([]);
   });
+
+  it("labels a player who did not finish without a place or a score", () => {
+    expect(resultRows([{ playerId: "cy", name: "Cy", finished: false }], "cy")).toEqual([
+      { playerId: "cy", name: "Cy", finished: false, self: true },
+    ]);
+  });
 });
 
 describe("RaceResults", () => {
@@ -128,5 +134,27 @@ describe("RaceResults", () => {
     expect(local).toContain(">&gt;</span>2");
     expect(local).toContain("Ada");
     expect(html.slice(0, html.indexOf('data-self="true"'))).toContain("> </span>1");
+  });
+
+  it("renders accuracy beside the place and shows a player who did not finish", () => {
+    const html = renderToStaticMarkup(
+      createElement(RaceResults, {
+        results: [...places, { playerId: "cy", name: "Cy", finished: false }],
+        selfId: "cy",
+      }),
+    );
+
+    expect(html).toContain(">accuracy<");
+    expect(html).toContain("96%");
+    expect(html).toContain("100%");
+    expect(html).toContain(">dnf<");
+    expect(html).toContain("--");
+    expect(html.indexOf("96%")).toBeLessThan(html.indexOf(">dnf<"));
+
+    const local = html.slice(html.indexOf('data-self="true"'));
+    expect(local.startsWith('data-self="true"')).toBe(true);
+    expect(local).toContain('data-finished="false"');
+    expect(local).toContain(">&gt;</span>dnf");
+    expect(local).toContain("Cy");
   });
 });

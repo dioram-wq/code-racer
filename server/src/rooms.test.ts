@@ -1,4 +1,4 @@
-import { calculateWpm, getSnippet, type Snippet } from "@code-racer/shared";
+import { calculateAccuracy, calculateWpm, getSnippet, type Snippet } from "@code-racer/shared";
 import { describe, expect, it } from "vitest";
 import {
   MIN_RACE_PLAYERS,
@@ -526,6 +526,54 @@ describe("reportProgress", () => {
     expect(registry.reportProgress(code, ada.id, snippet.code.length).finished).toBe(true);
   });
 
+  it("keeps the greatest incorrect-insertion count and rejects a bad one", () => {
+    let time = 1_000;
+    const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
+    const code = twoPlayers(registry);
+    registry.startRace(code);
+    time = 1_000 + RACE_COUNTDOWN_MS;
+    const length = snippet.code.length;
+
+    expect(registry.reportProgress(code, ada.id, 4, 2)).toEqual({
+      playerId: "ada",
+      position: 4,
+      finished: false,
+    });
+    expect(registry.reportProgress(code, ada.id, 4, 1).position).toBe(4);
+    for (const errors of [-1, 1.5, Number.NaN]) {
+      expect(() => registry.reportProgress(code, ada.id, 5, errors)).toThrow(
+        expect.objectContaining({ code: "invalid-progress" }),
+      );
+    }
+    expect(registry.listProgress(code)).toEqual([
+      { playerId: "ada", position: 4, finished: false },
+    ]);
+
+    time = 1_000 + RACE_COUNTDOWN_MS + 9_000;
+    registry.reportProgress(code, ada.id, length, 4);
+    registry.reportProgress(code, bea.id, length);
+    expect(registry.concludeRace(code)).toEqual([
+      {
+        playerId: "ada",
+        name: "Ada",
+        finished: true,
+        place: 1,
+        timeMs: 9_000,
+        wpm: calculateWpm(length, 9_000),
+        accuracy: calculateAccuracy(length, length + 4),
+      },
+      {
+        playerId: "bea",
+        name: "Bea",
+        finished: true,
+        place: 2,
+        timeMs: 9_000,
+        wpm: calculateWpm(length, 9_000),
+        accuracy: 100,
+      },
+    ]);
+  });
+
   it("rejects progress while the room is waiting or counting down", () => {
     let time = 1_000;
     const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
@@ -952,6 +1000,73 @@ describe("concludeRace", () => {
     expect(registry.raceState(code)).toEqual({ phase: "waiting" });
     expect(registry.listPlayers(code)).toEqual([ada, bea]);
     expect(registry.startRace(code).startsAt).toBe(time + RACE_COUNTDOWN_MS);
+  });
+
+  it("lists players who did not finish in join order after the finishers", () => {
+    let time = 3_000;
+    const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
+    const code = twoPlayers(registry);
+    registry.join(code, cy);
+    registry.startRace(code);
+    const startsAt = 3_000 + RACE_COUNTDOWN_MS;
+    const length = snippet.code.length;
+
+    time = startsAt + 6_000;
+    registry.reportProgress(code, cy.id, length, 1);
+    registry.reportProgress(code, bea.id, 2, 5);
+    time = startsAt + RACE_LIMIT_MS;
+
+    expect(registry.concludeRace(code)).toEqual([
+      {
+        playerId: "cy",
+        name: "Cy",
+        finished: true,
+        place: 1,
+        timeMs: 6_000,
+        wpm: calculateWpm(length, 6_000),
+        accuracy: calculateAccuracy(length, length + 1),
+      },
+      { playerId: "ada", name: "Ada", finished: false },
+      { playerId: "bea", name: "Bea", finished: false },
+    ]);
+  });
+
+  it("forgets an error count when that player leaves and finishes again", () => {
+    let time = 6_000;
+    const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
+    const code = twoPlayers(registry);
+    registry.startRace(code);
+    const startsAt = 6_000 + RACE_COUNTDOWN_MS;
+    const length = snippet.code.length;
+
+    time = startsAt + 4_000;
+    registry.reportProgress(code, ada.id, length, 6);
+    registry.leave(code, ada.id);
+    registry.join(code, ada);
+    time = startsAt + 11_000;
+    registry.reportProgress(code, ada.id, length);
+    registry.reportProgress(code, bea.id, length, 0);
+
+    expect(registry.concludeRace(code)).toEqual([
+      {
+        playerId: "ada",
+        name: "Ada",
+        finished: true,
+        place: 1,
+        timeMs: 11_000,
+        wpm: calculateWpm(length, 11_000),
+        accuracy: 100,
+      },
+      {
+        playerId: "bea",
+        name: "Bea",
+        finished: true,
+        place: 2,
+        timeMs: 11_000,
+        wpm: calculateWpm(length, 11_000),
+        accuracy: 100,
+      },
+    ]);
   });
 
   it("ends at the limit and lists everyone when nobody finished", () => {
