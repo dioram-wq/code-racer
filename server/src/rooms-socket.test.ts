@@ -624,6 +624,83 @@ describe("room sockets", () => {
     expect(running.registry.raceState("AB12")).toEqual({ phase: "waiting" });
   });
 
+  it("rejects a start when someone is not ready and does not tell the room", async () => {
+    const running = await start({ registry: fixedRegistry() });
+    const ada = await connect(running);
+    const bea = await connect(running);
+    const adaInbox = new Inbox(ada);
+    const beaInbox = new Inbox(bea);
+    await joinBoth(ada, adaInbox, bea, beaInbox);
+
+    const adaSeesReady = adaInbox.next();
+    const beaSeesReady = beaInbox.next();
+    ada.send(json({ type: "ready", ready: true }));
+    await adaSeesReady;
+    await beaSeesReady;
+
+    ada.send(json({ type: "start" }));
+    expect(JSON.parse(await adaInbox.next())).toEqual({
+      type: "error",
+      code: "not-ready",
+      message: "Every player has to be ready",
+    });
+    expect(running.registry.raceState("AB12")).toEqual({ phase: "waiting" });
+    expect(running.registry.listPlayers("AB12")).toEqual([
+      { id: "p1", name: "Ada", ready: true },
+      { id: "p2", name: "Bea" },
+    ]);
+
+    const adaSeesBea = adaInbox.next();
+    bea.send(json({ type: "ready", ready: true }));
+    const both = {
+      type: "players",
+      roomId: "AB12",
+      players: [
+        { id: "p1", name: "Ada", ready: true },
+        { id: "p2", name: "Bea", ready: true },
+      ],
+    };
+    expect(JSON.parse(await adaSeesBea)).toEqual(both);
+    expect(JSON.parse(await beaInbox.next())).toEqual(both);
+
+    const adaSeesRace = adaInbox.next();
+    const beaSeesRace = beaInbox.next();
+    bea.send(json({ type: "start" }));
+    const race = {
+      type: "race-start",
+      roomId: "AB12",
+      snippet: passage("ts-clamp"),
+      startsAt: 10_000 + RACE_COUNTDOWN_MS,
+    };
+    expect(JSON.parse(await adaSeesRace)).toEqual(race);
+    expect(JSON.parse(await beaSeesRace)).toEqual(race);
+    expect(running.registry.listPlayers("AB12")).toEqual([
+      { id: "p1", name: "Ada" },
+      { id: "p2", name: "Bea" },
+    ]);
+  });
+
+  it("still wants two players when the only player is ready", async () => {
+    const running = await start({ registry: fixedRegistry() });
+    const ada = await connect(running);
+    const adaInbox = new Inbox(ada);
+    ada.send(json({ type: "join", roomId: "AB12", name: "Ada" }));
+    await adaInbox.next();
+    ada.send(json({ type: "ready", ready: true }));
+    await adaInbox.next();
+
+    ada.send(json({ type: "start" }));
+    expect(JSON.parse(await adaInbox.next())).toEqual({
+      type: "error",
+      code: "not-enough-players",
+      message: "A race needs at least 2 players",
+    });
+    expect(running.registry.raceState("AB12")).toEqual({ phase: "waiting" });
+    expect(running.registry.listPlayers("AB12")).toEqual([
+      { id: "p1", name: "Ada", ready: true },
+    ]);
+  });
+
   it("rejects a second start without telling the rest of the room", async () => {
     const running = await start({ registry: fixedRegistry() });
     const ada = await connect(running);

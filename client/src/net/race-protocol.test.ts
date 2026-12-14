@@ -123,6 +123,22 @@ describe("parseServerRoomMessage", () => {
     });
   });
 
+  it("parses a not-ready error", () => {
+    expect(
+      parseServerRoomMessage(
+        JSON.stringify({
+          type: "error",
+          code: "not-ready",
+          message: "Every player has to be ready",
+        }),
+      ),
+    ).toEqual({
+      type: "error",
+      code: "not-ready",
+      message: "Every player has to be ready",
+    });
+  });
+
   it("parses an error and drops extra fields", () => {
     expect(
       parseServerRoomMessage(

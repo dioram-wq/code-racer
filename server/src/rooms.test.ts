@@ -444,6 +444,64 @@ describe("startRace", () => {
     );
   });
 
+  it("rejects a start until every player is ready and leaves those marks", () => {
+    const registry = createRoomRegistry({ now: () => 1_000, pickSnippet: () => chosen });
+    const code = twoPlayers(registry);
+    registry.join(code, { id: "cy", name: "Cy" });
+    registry.setReady(code, ada.id, true);
+    registry.setReady(code, bea.id, true);
+
+    expect(() => registry.startRace(code)).toThrow(
+      expect.objectContaining({
+        code: "not-ready",
+        message: "Every player has to be ready",
+      }),
+    );
+    expect(registry.raceState(code)).toEqual({ phase: "waiting" });
+    expect(registry.listPlayers(code)).toEqual([
+      { id: "ada", name: "Ada", ready: true },
+      { id: "bea", name: "Bea", ready: true },
+      { id: "cy", name: "Cy" },
+    ]);
+
+    registry.setReady(code, ada.id, false);
+    registry.setReady(code, "cy", true);
+    expect(() => registry.startRace(code)).toThrow(
+      expect.objectContaining({ code: "not-ready" }),
+    );
+    expect(registry.listPlayers(code)).toEqual([
+      ada,
+      { id: "bea", name: "Bea", ready: true },
+      { id: "cy", name: "Cy", ready: true },
+    ]);
+  });
+
+  it("waits for ready marks again after a race ends", () => {
+    let time = 1_000;
+    const registry = createRoomRegistry({ now: () => time, pickSnippet: () => chosen });
+    const code = twoPlayers(registry);
+    markReady(registry, code);
+    const race = registry.startRace(code);
+    expect(registry.listPlayers(code)).toEqual([ada, bea]);
+
+    time = race.startsAt + RACE_LIMIT_MS;
+    expect(registry.concludeRace(code)).toEqual([
+      { playerId: "ada", name: "Ada", finished: false },
+      { playerId: "bea", name: "Bea", finished: false },
+    ]);
+    expect(() => registry.startRace(code)).toThrow(
+      expect.objectContaining({ code: "not-ready" }),
+    );
+    expect(registry.raceState(code)).toEqual({ phase: "waiting" });
+
+    markReady(registry, code);
+    expect(registry.startRace(code)).toEqual({
+      snippet: chosen,
+      startsAt: time + RACE_COUNTDOWN_MS,
+    });
+    expect(registry.listPlayers(code)).toEqual([ada, bea]);
+  });
+
   it("rejects a room with fewer than two players and leaves it waiting", () => {
     const registry = createRoomRegistry({ now: () => 0, pickSnippet: () => chosen });
     const code = registry.joinOrCreate("AB12", ada).code;

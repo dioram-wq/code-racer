@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { draftRoomFromInvite } from "./room-invite.js";
-import { RoomJoin } from "./room-join.js";
+import { RoomJoin, roomStartReady } from "./room-join.js";
 
 const quiet = {
   roomId: undefined,
@@ -222,6 +222,47 @@ describe("RoomJoin", () => {
     );
     expect(form).not.toContain("data-ready");
     expect(form).toContain(">join<");
+  });
+
+  it("offers start for one player and waits until a full room is ready", () => {
+    expect(roomStartReady([])).toBe(true);
+    expect(roomStartReady([{ ready: true }])).toBe(true);
+    expect(roomStartReady([{}])).toBe(true);
+    expect(roomStartReady([{ ready: true }, {}])).toBe(false);
+    expect(roomStartReady([{ ready: false }, { ready: true }])).toBe(false);
+    expect(roomStartReady([{ ready: true }, { ready: true }, { ready: true }])).toBe(true);
+
+    const waiting = render(
+      createElement(RoomJoin, {
+        ...quiet,
+        mode: "joined",
+        roomId: "AB12",
+        name: "Ada",
+        canStart: true,
+        ready: true,
+        readyToStart: false,
+        onReady: () => undefined,
+      }),
+    );
+    expect(waiting).toContain('data-ready="true"');
+    expect(waiting).toContain('data-start="waiting"');
+    expect(waiting).toContain("waiting for ready");
+    expect(waiting).not.toContain(">start<");
+    expect(waiting).toContain(">not ready<");
+
+    const open = render(
+      createElement(RoomJoin, {
+        ...quiet,
+        mode: "joined",
+        roomId: "AB12",
+        name: "Ada",
+        canStart: true,
+        readyToStart: true,
+        onReady: () => undefined,
+      }),
+    );
+    expect(open).toContain(">start<");
+    expect(open).not.toContain("waiting for ready");
   });
 });
 
