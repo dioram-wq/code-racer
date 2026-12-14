@@ -595,7 +595,7 @@ describe("applyServerRoomMessage", () => {
     ]);
   });
 
-  it("stores a ready mark, keeps it through progress and a new race, and drops it when cleared", () => {
+  it("stores a ready mark through progress and drops it when a race starts", () => {
     const marked = applyServerRoomMessage(
       createRaceRoomState(),
       playersFrame([
@@ -628,7 +628,7 @@ describe("applyServerRoomMessage", () => {
 
     const restarted = applyServerRoomMessage(moved, raceStartFrame());
     expect(restarted.players).toEqual([
-      { id: "ada", name: "Ada", position: 0, finished: false, ready: true },
+      { id: "ada", name: "Ada", position: 0, finished: false },
       { id: "bea", name: "Bea", position: 0, finished: false },
     ]);
     expect(restarted.snippet).toEqual(snippet);

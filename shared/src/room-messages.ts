@@ -6,9 +6,10 @@
  * one. The server broadcasts `players` to the sockets still in the room when
  * membership changes, and again when a player marks ready or not ready. A
  * player who has marked ready is listed with `ready: true`. The field is
- * absent until then. Joining starts not ready, and starting a race does not
- * read that mark. The server broadcasts `race-start` (a snippet and the
- * instant typing begins) when a race is started. While that race is running, each
+ * absent until then. Joining starts not ready. A race starts only when every
+ * player is ready, and that start clears the marks. The server broadcasts
+ * `race-start` (a snippet and the instant typing begins) when a race is
+ * started. While that race is running, each
  * accepted `progress` report is broadcast to the same sockets. A player who
  * joins during the countdown or the race receives that `race-start` and one
  * `progress` frame for each accepted position, on their socket only. When
@@ -78,7 +79,8 @@ export interface StartRaceMessage {
 /**
  * Marks this socket ready or not ready.
  *
- * The server answers with a `players` broadcast. A race does not wait for it.
+ * The server answers with a `players` broadcast. A race starts only when
+ * every player in the room is ready, and that start clears the marks.
  */
 export interface SetReadyMessage {
   readonly type: "ready";
@@ -208,6 +210,7 @@ export type RoomErrorCode =
   | "already-joined"
   | "not-in-room"
   | "not-enough-players"
+  | "not-ready"
   | "race-in-progress"
   | "race-not-running"
   | "invalid-progress";

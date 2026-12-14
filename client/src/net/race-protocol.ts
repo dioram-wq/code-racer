@@ -5,7 +5,7 @@
  * server accepts. `applyServerRoomMessage` folds a server frame into the
  * players still in the room, the race snippet, and each player's position
  * and finished flag. A player who has marked ready keeps `ready` on that
- * view. A `race-results` frame stores that finishing order,
+ * view until a race starts or a later player list drops it. A `race-results` frame stores that finishing order,
  * including accuracy and anyone who did not finish, and returns the room to
  * idle: the snippet is cleared and every player goes back to the start, so
  * another race can be started. The next race-start, or a player list for a
@@ -38,7 +38,7 @@ export interface RacePlayerProgress {
   readonly position: number;
   /** The `finished` flag from the latest accepted progress broadcast. */
   readonly finished: boolean;
-  /** True when the latest player list marked this player ready. Absent otherwise. */
+  /** True when the latest player list marked this player ready. A race-start drops it. */
   readonly ready?: true;
 }
 
@@ -67,6 +67,7 @@ const ROOM_ERROR_CODES: Record<RoomErrorCode, true> = {
   "already-joined": true,
   "not-in-room": true,
   "not-enough-players": true,
+  "not-ready": true,
   "race-in-progress": true,
   "race-not-running": true,
   "invalid-progress": true,
@@ -136,7 +137,8 @@ export function parseServerRoomMessage(raw: string): ServerRoomMessage | undefin
  * A `players` frame replaces the roster in broadcast order. Someone who is
  * gone loses their progress. Someone new starts at 0. `ready` follows that
  * list: true when the broadcast says so, and dropped when it does not. A
- * `race-start` stores the snippet and sets every remaining player back to 0.
+ * `race-start` stores the snippet, sets every remaining player back to 0,
+ * and drops ready marks.
  * A `progress` frame
  * stores that player's position and finished flag when they are still in the
  * room, the room matches, and the position does not move backward or run
@@ -211,9 +213,9 @@ function applyRaceStart(
     return state;
   }
   const players = state.players.map((player) =>
-    player.position === 0 && !player.finished
+    player.position === 0 && !player.finished && player.ready !== true
       ? player
-      : atStart(player.id, player.name, player.ready === true),
+      : atStart(player.id, player.name, false),
   );
   if (
     state.roomId === roomId &&

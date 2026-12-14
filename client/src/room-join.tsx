@@ -2,9 +2,24 @@
  * The room row on the race screen: a name and a room id, then the joined
  * room. Once joined, the row shows that room id and a command that copies
  * an invite link (`?room=<id>`). While the room is waiting, it also shows
- * whether this player is ready and a command to switch that mark. The socket
- * lives in `useRoomConnection`. This component only renders.
+ * whether this player is ready and a command to switch that mark. Start is
+ * offered when fewer than two players are listed, or when every player is
+ * ready. Otherwise the row says it is waiting for ready. The socket lives
+ * in `useRoomConnection`. This component only renders.
  */
+
+/**
+ * Whether the room row should offer start.
+ *
+ * One player can still ask. The server answers that another player is
+ * needed. Two or more players have to be ready first.
+ */
+export function roomStartReady(players: readonly { readonly ready?: boolean }[]): boolean {
+  if (players.length < 2) {
+    return true;
+  }
+  return players.every((player) => player.ready === true);
+}
 
 import type { MouseEvent } from "react";
 import { normalizeRoomId } from "@code-racer/shared";
@@ -30,6 +45,7 @@ export function RoomJoin({
   onCopyInvite,
   ready,
   onReady,
+  readyToStart,
 }: {
   readonly mode: RoomJoinMode;
   readonly roomId: string | undefined;
@@ -52,11 +68,17 @@ export function RoomJoin({
   readonly ready?: boolean | undefined;
   /** Switches this player's ready mark. Absent until the room is waiting. */
   readonly onReady?: (() => void) | undefined;
+  /**
+   * False while two or more players are waiting and someone is not ready.
+   * Absent means start can be offered.
+   */
+  readonly readyToStart?: boolean | undefined;
 }) {
   const joining = normalizeRoomId(pendingRoom) ?? pendingRoom.trim();
   const invite = mode === "joined" && roomId !== undefined ? roomInviteQuery(roomId) : undefined;
   const showReady = mode === "joined" && canStart && onReady !== undefined;
   const readyMark = ready === true;
+  const offerStart = canStart && readyToStart !== false;
   return (
     <div className="room-panel">
       {mode === "joined" ? (
@@ -99,10 +121,15 @@ export function RoomJoin({
               {readyMark ? "not ready" : "ready"}
             </button>
           ) : null}
-          {canStart ? (
+          {offerStart ? (
             <button type="button" className="room-action" onMouseDown={keepFocus} onClick={onStart}>
               start
             </button>
+          ) : null}
+          {canStart && !offerStart ? (
+            <span className="room-wait" data-start="waiting">
+              waiting for ready
+            </span>
           ) : null}
           <button type="button" className="room-action" onMouseDown={keepFocus} onClick={onLeave}>
             leave

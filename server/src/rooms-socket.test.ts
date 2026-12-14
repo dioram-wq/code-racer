@@ -316,6 +316,10 @@ describe("room sockets", () => {
     await joinBoth(ada, adaInbox, bea, beaInbox);
     cam.send(json({ type: "join", roomId: "other", name: "Cam" }));
     await camInbox.next();
+    await markReady([
+      { socket: ada, inbox: adaInbox },
+      { socket: bea, inbox: beaInbox },
+    ]);
 
     const adaSeesRace = adaInbox.next();
     const beaSeesRace = beaInbox.next();
@@ -359,6 +363,10 @@ describe("room sockets", () => {
     const adaInbox = new Inbox(ada);
     const beaInbox = new Inbox(bea);
     await joinBoth(ada, adaInbox, bea, beaInbox);
+    await markReady([
+      { socket: ada, inbox: adaInbox },
+      { socket: bea, inbox: beaInbox },
+    ]);
     const adaSeesRace = adaInbox.next();
     ada.send(json({ type: "start" }));
     await adaSeesRace;
@@ -430,6 +438,11 @@ describe("room sockets", () => {
     expect(JSON.parse(await adaSeesDee)).toEqual(three);
     expect(JSON.parse(await beaSeesDee)).toEqual(three);
     expect(JSON.parse(await deeInbox.next())).toEqual(three);
+    await markReady([
+      { socket: ada, inbox: adaInbox },
+      { socket: bea, inbox: beaInbox },
+      { socket: dee, inbox: deeInbox },
+    ]);
 
     const adaSeesRace = adaInbox.next();
     const beaSeesRace = beaInbox.next();
@@ -517,6 +530,10 @@ describe("room sockets", () => {
     const adaInbox = new Inbox(ada);
     const beaInbox = new Inbox(bea);
     await joinBoth(ada, adaInbox, bea, beaInbox);
+    await markReady([
+      { socket: ada, inbox: adaInbox },
+      { socket: bea, inbox: beaInbox },
+    ]);
 
     const adaSeesRace = adaInbox.next();
     const beaSeesRace = beaInbox.next();
@@ -614,6 +631,10 @@ describe("room sockets", () => {
     const adaInbox = new Inbox(ada);
     const beaInbox = new Inbox(bea);
     await joinBoth(ada, adaInbox, bea, beaInbox);
+    await markReady([
+      { socket: ada, inbox: adaInbox },
+      { socket: bea, inbox: beaInbox },
+    ]);
 
     const adaSeesRace = adaInbox.next();
     bea.send(json({ type: "start" }));
@@ -668,6 +689,10 @@ describe("room sockets", () => {
       message: "Expected a JSON text message",
     });
     expect(running.registry.raceState("AB12")).toEqual({ phase: "waiting" });
+    await markReady([
+      { socket: ada, inbox: adaInbox },
+      { socket: bea, inbox: beaInbox },
+    ]);
 
     const beaSeesRace = beaInbox.next();
     ada.send(json({ type: "start" }));
@@ -693,6 +718,10 @@ describe("room sockets", () => {
     await joinBoth(ada, adaInbox, bea, beaInbox);
     cam.send(json({ type: "join", roomId: "other", name: "Cam" }));
     await camInbox.next();
+    await markReady([
+      { socket: ada, inbox: adaInbox },
+      { socket: bea, inbox: beaInbox },
+    ]);
 
     const adaSeesRace = adaInbox.next();
     const beaSeesRace = beaInbox.next();
@@ -770,6 +799,10 @@ describe("room sockets", () => {
     bea.send(json({ type: "join", roomId: "AB12", name: "Bea" }));
     await adaSeesBea;
     await beaInbox.next();
+    await markReady([
+      { socket: ada, inbox: adaInbox },
+      { socket: bea, inbox: beaInbox },
+    ]);
 
     const adaSeesRace = adaInbox.next();
     bea.send(json({ type: "start" }));
@@ -806,6 +839,10 @@ describe("room sockets", () => {
     const adaInbox = new Inbox(ada);
     const beaInbox = new Inbox(bea);
     await joinBoth(ada, adaInbox, bea, beaInbox);
+    await markReady([
+      { socket: ada, inbox: adaInbox },
+      { socket: bea, inbox: beaInbox },
+    ]);
     const adaSeesRace = adaInbox.next();
     ada.send(json({ type: "start" }));
     await adaSeesRace;
@@ -845,6 +882,10 @@ describe("room sockets", () => {
     const adaInbox = new Inbox(ada);
     const beaInbox = new Inbox(bea);
     await joinBoth(ada, adaInbox, bea, beaInbox);
+    await markReady([
+      { socket: ada, inbox: adaInbox },
+      { socket: bea, inbox: beaInbox },
+    ]);
     const adaSeesRace = adaInbox.next();
     ada.send(json({ type: "start" }));
     await adaSeesRace;
@@ -986,6 +1027,10 @@ describe("room sockets", () => {
     const adaInbox = new Inbox(ada);
     const beaInbox = new Inbox(bea);
     await joinBoth(ada, adaInbox, bea, beaInbox);
+    await markReady([
+      { socket: ada, inbox: adaInbox },
+      { socket: bea, inbox: beaInbox },
+    ]);
 
     const adaSeesRace = adaInbox.next();
     const beaSeesRace = beaInbox.next();
@@ -1052,6 +1097,10 @@ describe("room sockets", () => {
     expect(JSON.parse(await beaInbox.next())).toEqual(results);
     expect(running.registry.raceState("AB12")).toEqual({ phase: "waiting" });
     expect(running.registry.listProgress("AB12")).toEqual([]);
+    await markReady([
+      { socket: ada, inbox: adaInbox },
+      { socket: bea, inbox: beaInbox },
+    ]);
 
     const againAt = clock.time() + RACE_COUNTDOWN_MS;
     const adaSeesNext = adaInbox.next();
@@ -1079,6 +1128,10 @@ describe("room sockets", () => {
     const adaInbox = new Inbox(ada);
     const beaInbox = new Inbox(bea);
     await joinBoth(ada, adaInbox, bea, beaInbox);
+    await markReady([
+      { socket: ada, inbox: adaInbox },
+      { socket: bea, inbox: beaInbox },
+    ]);
 
     const adaSeesRace = adaInbox.next();
     const beaSeesRace = beaInbox.next();
@@ -1154,6 +1207,10 @@ describe("room sockets", () => {
     const adaInbox = new Inbox(ada);
     const beaInbox = new Inbox(bea);
     await joinBoth(ada, adaInbox, bea, beaInbox);
+    await markReady([
+      { socket: ada, inbox: adaInbox },
+      { socket: bea, inbox: beaInbox },
+    ]);
 
     const adaSeesRace = adaInbox.next();
     const beaSeesRace = beaInbox.next();
@@ -1202,7 +1259,7 @@ describe("room sockets", () => {
     expect(running.registry.concludeRace("AB12")).toBeUndefined();
   });
 
-  it("broadcasts a ready mark, and a race can still start without every player ready", async () => {
+  it("broadcasts a ready mark, and a race starts once every player is ready", async () => {
     const chosen = passage("ts-clamp");
     const now = 10_000;
     const running = await start({ registry: fixedRegistry() });
@@ -1262,6 +1319,20 @@ describe("room sockets", () => {
     expect(JSON.parse(await adaSeesReadyAgain)).toEqual(ready);
     expect(JSON.parse(await beaSeesReadyAgain)).toEqual(ready);
 
+    const adaSeesBeaReady = adaInbox.next();
+    const beaSeesBeaReady = beaInbox.next();
+    bea.send(json({ type: "ready", ready: true }));
+    const bothReady = {
+      type: "players",
+      roomId: "AB12",
+      players: [
+        { id: "p1", name: "Ada", ready: true },
+        { id: "p2", name: "Bea", ready: true },
+      ],
+    };
+    expect(JSON.parse(await adaSeesBeaReady)).toEqual(bothReady);
+    expect(JSON.parse(await beaSeesBeaReady)).toEqual(bothReady);
+
     const adaSeesRace = adaInbox.next();
     const beaSeesRace = beaInbox.next();
     bea.send(json({ type: "start" }));
@@ -1277,10 +1348,23 @@ describe("room sockets", () => {
       snippet: chosen,
       startsAt: now + RACE_COUNTDOWN_MS,
     });
-    expect(running.registry.listPlayers("AB12")).toEqual(ready.players);
+    expect(running.registry.listPlayers("AB12")).toEqual([
+      { id: "p1", name: "Ada" },
+      { id: "p2", name: "Bea" },
+    ]);
     expect(running.registry.raceState("AB12").phase).toBe("countdown");
   });
 });
+
+async function markReady(
+  members: readonly { readonly socket: WebSocket; readonly inbox: Inbox }[],
+): Promise<void> {
+  for (const member of members) {
+    const pending = members.map((item) => item.inbox.next());
+    member.socket.send(json({ type: "ready", ready: true }));
+    await Promise.all(pending);
+  }
+}
 
 async function joinBoth(
   ada: WebSocket,

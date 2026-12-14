@@ -161,6 +161,7 @@ body {
 }
 
 .room-ready,
+.room-wait,
 .standings-ready {
   color: var(--dim);
 }

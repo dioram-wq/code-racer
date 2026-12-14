@@ -32,8 +32,8 @@ import {
  * may include `errors`, the incorrect insertions to score when the race ends.
  * A ready mark is stored on that player and the room's player list is
  * broadcast again. `ready` is true on the list when the player has marked
- * it, and absent when they have not. Joining starts not ready. A race does
- * not wait for the mark and does not clear it.
+ * it, and absent when they have not. Joining starts not ready. A race starts
+ * only when every player is ready, and that start clears the marks.
  * A join may include `playerId`. That id is used when it is present and still free;
  * otherwise the server assigns one. Closing the socket leaves too. The first
  * join for a room id creates the room in the in-memory registry. Every
@@ -461,6 +461,7 @@ function registryError(error: RoomRegistryError): ErrorRoomMessage {
     error.code === "already-joined" ||
     error.code === "not-in-room" ||
     error.code === "not-enough-players" ||
+    error.code === "not-ready" ||
     error.code === "race-in-progress" ||
     error.code === "race-not-running" ||
     error.code === "invalid-progress"

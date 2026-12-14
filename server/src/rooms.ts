@@ -22,9 +22,9 @@ import {
  * player. A name already used in the room is stored with a suffix such as
  * " (2)", shortened when needed so it still fits, so the player list and the
  * results can tell those players apart. Each player can mark ready or not
- * ready. A join starts not ready, and that mark is not required to start. A
- * room with at least `MIN_RACE_PLAYERS` can start one race: the registry picks a
- * snippet, stores a countdown, and then reports that race as racing once
+ * ready. A join starts not ready. A room with at least `MIN_RACE_PLAYERS`
+ * can start one race once every player is ready. That start clears the marks.
+ * The registry picks a snippet, stores a countdown, and reports that race as racing once
  * `startsAt` is reached. While the race is racing, a player can report how
  * many characters they have typed. That position cannot pass the snippet or
  * move backward, and reaching the end marks the player finished.
@@ -111,6 +111,7 @@ export type RoomRegistryErrorCode =
   | "not-in-room"
   | "code-exhausted"
   | "not-enough-players"
+  | "not-ready"
   | "race-in-progress"
   | "race-not-running"
   | "invalid-progress"
@@ -162,12 +163,13 @@ export interface RoomRegistry {
   /**
    * Marks `playerId` ready or not ready and returns the room.
    * A player who just joined is not ready. The same mark again leaves the
-   * stored list unchanged. Starting a race does not read or clear it.
+   * stored list unchanged. `startRace` reads the marks and then clears them.
    */
   setReady(code: string, playerId: string, ready: boolean): Room;
   /**
    * Picks a snippet and stores a countdown on the room. Rejects when a race
-   * is already stored or the room has fewer than `MIN_RACE_PLAYERS`.
+   * is already stored, the room has fewer than `MIN_RACE_PLAYERS`, or any
+   * player is not ready. A successful start clears every ready mark.
    */
   startRace(code: string): RoomRace;
   /**
@@ -382,8 +384,12 @@ export function createRoomRegistry(options?: CreateRoomRegistryOptions): RoomReg
           `A race needs at least ${MIN_RACE_PLAYERS} players`,
         );
       }
+      if (room.players.some((player) => player.ready !== true)) {
+        throw new RoomRegistryError("not-ready", "Every player has to be ready");
+      }
       const startsAt = readNow(now) + RACE_COUNTDOWN_MS;
       const race: RoomRace = { snippet: readSnippet(pickSnippet()), startsAt };
+      clearReady(room);
       room.race = race;
       return copyRace(race);
     },
@@ -506,6 +512,16 @@ function clearRace(room: MutableRoom): void {
   room.errors.clear();
   room.finishes.clear();
   room.nextFinish = 0;
+}
+
+/** Drops every ready mark. The next race has to wait for them again. */
+function clearReady(room: MutableRoom): void {
+  for (let index = 0; index < room.players.length; index += 1) {
+    const player = room.players[index];
+    if (player !== undefined && player.ready === true) {
+      room.players[index] = { id: player.id, name: player.name };
+    }
+  }
 }
 
 /**

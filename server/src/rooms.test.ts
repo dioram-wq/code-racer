@@ -351,18 +351,19 @@ describe("setReady", () => {
     expect(registry.listPlayers(code)).toEqual([ada, bea]);
   });
 
-  it("does not require the mark to start a race, and does not clear it", () => {
+  it("clears every ready mark when the race starts", () => {
     const registry = createRoomRegistry({
       now: () => 1_000,
       pickSnippet: () => passage("js-sum"),
     });
     const code = twoPlayers(registry);
+    registry.setReady(code, ada.id, true);
     registry.setReady(code, bea.id, true);
 
     registry.startRace(code);
 
     expect(registry.raceState(code).phase).toBe("countdown");
-    expect(registry.listPlayers(code)).toEqual([ada, { id: "bea", name: "Bea", ready: true }]);
+    expect(registry.listPlayers(code)).toEqual([ada, bea]);
   });
 
   it("rejects a player or a room that is not there, and a mark that is not a boolean", () => {
@@ -393,6 +394,7 @@ describe("startRace", () => {
     });
     const code = twoPlayers(registry);
 
+    markReady(registry, code);
     const race = registry.startRace(`  ${code.toLowerCase()}  `);
 
     expect(MIN_RACE_PLAYERS).toBe(2);
@@ -405,6 +407,7 @@ describe("startRace", () => {
     const registry = createRoomRegistry();
     const code = twoPlayers(registry);
     const before = Date.now();
+    markReady(registry, code);
     const race = registry.startRace(code);
     const after = Date.now();
 
@@ -421,6 +424,7 @@ describe("startRace", () => {
       pickSnippet: () => chosen,
     });
     const code = twoPlayers(registry);
+    markReady(registry, code);
     registry.startRace(code);
 
     expect(registry.raceState(code).phase).toBe("countdown");
@@ -456,6 +460,7 @@ describe("startRace", () => {
   it("keeps a race that already started after the room drops below two players", () => {
     const registry = createRoomRegistry({ now: () => 0, pickSnippet: () => chosen });
     const code = twoPlayers(registry);
+    markReady(registry, code);
     registry.startRace(code);
     registry.leave(code, bea.id);
 
@@ -469,6 +474,7 @@ describe("startRace", () => {
   it("drops the race when the room is deleted and allows a new one on the same id", () => {
     const registry = createRoomRegistry({ now: () => 20, pickSnippet: () => chosen });
     const code = twoPlayers(registry);
+    markReady(registry, code);
     registry.startRace(code);
     registry.leave(code, ada.id);
     expect(registry.leave(code, bea.id)).toBeUndefined();
@@ -478,12 +484,14 @@ describe("startRace", () => {
 
     twoPlayers(registry);
     expect(registry.raceState(code)).toEqual({ phase: "waiting" });
+    markReady(registry, code);
     expect(registry.startRace(code).snippet).toEqual(chosen);
   });
 
   it("does not let a caller change the stored snippet", () => {
     const registry = createRoomRegistry({ now: () => 0, pickSnippet: () => chosen });
     const code = twoPlayers(registry);
+    markReady(registry, code);
     const race = registry.startRace(code);
     (race.snippet as { title: string }).title = "Changed";
 
@@ -497,6 +505,7 @@ describe("startRace", () => {
   it("does not store a race when the clock or the snippet is unusable", () => {
     const nanClock = createRoomRegistry({ now: () => Number.NaN, pickSnippet: () => chosen });
     twoPlayers(nanClock);
+    markReady(nanClock, "AB12");
     expect(() => nanClock.startRace("AB12")).toThrow(
       expect.objectContaining({ code: "invalid-clock" }),
     );
@@ -507,6 +516,7 @@ describe("startRace", () => {
       pickSnippet: () => chosen,
     });
     twoPlayers(infiniteClock);
+    markReady(infiniteClock, "AB12");
     expect(() => infiniteClock.startRace("AB12")).toThrow(
       expect.objectContaining({ code: "invalid-clock" }),
     );
@@ -517,6 +527,7 @@ describe("startRace", () => {
       pickSnippet: () => ({ ...chosen, id: "" }),
     });
     twoPlayers(blank);
+    markReady(blank, "AB12");
     expect(() => blank.startRace("AB12")).toThrow(
       expect.objectContaining({ code: "invalid-snippet" }),
     );
@@ -527,6 +538,7 @@ describe("startRace", () => {
       pickSnippet: () => ({ ...chosen, language: "ruby" as Snippet["language"] }),
     });
     twoPlayers(unknownLanguage);
+    markReady(unknownLanguage, "AB12");
     expect(() => unknownLanguage.startRace("AB12")).toThrow(
       expect.objectContaining({ code: "invalid-snippet" }),
     );
@@ -549,6 +561,7 @@ describe("reportProgress", () => {
     let time = 1_000;
     const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
     const code = twoPlayers(registry);
+    markReady(registry, code);
     registry.startRace(code);
     time = 1_000 + RACE_COUNTDOWN_MS;
 
@@ -579,6 +592,7 @@ describe("reportProgress", () => {
     let time = 1_000;
     const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
     const code = twoPlayers(registry);
+    markReady(registry, code);
     registry.startRace(code);
     time = 1_000 + RACE_COUNTDOWN_MS;
     const length = snippet.code.length;
@@ -635,6 +649,7 @@ describe("reportProgress", () => {
       }),
     );
 
+    markReady(registry, code);
     registry.startRace(code);
     expect(registry.raceState(code).phase).toBe("countdown");
     expect(() => registry.reportProgress(code, ada.id, 1)).toThrow(
@@ -657,6 +672,7 @@ describe("reportProgress", () => {
     let time = 1_000;
     const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
     const code = twoPlayers(registry);
+    markReady(registry, code);
     registry.startRace(code);
     time = 1_000 + RACE_COUNTDOWN_MS;
 
@@ -722,6 +738,7 @@ describe("reportProgress", () => {
     let time = 8_000;
     const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
     const code = twoPlayers(registry);
+    markReady(registry, code);
     registry.startRace(code);
     time = 8_000 + RACE_COUNTDOWN_MS;
     registry.reportProgress(code, ada.id, snippet.code.length);
@@ -751,6 +768,7 @@ describe("listProgress", () => {
     const code = twoPlayers(registry);
 
     expect(registry.listProgress(code)).toEqual([]);
+    markReady(registry, code);
     registry.startRace(code);
     expect(registry.raceState(code).phase).toBe("countdown");
     expect(registry.listProgress(`  ${code.toLowerCase()}  `)).toEqual([]);
@@ -764,6 +782,7 @@ describe("listProgress", () => {
     const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
     const code = twoPlayers(registry);
     registry.join(code, { id: "cy", name: "Cy" });
+    markReady(registry, code);
     registry.startRace(code);
     time = 1_000 + RACE_COUNTDOWN_MS;
 
@@ -811,6 +830,7 @@ describe("concludeRace", () => {
     const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
     const code = twoPlayers(registry);
     registry.join(code, cy);
+    markReady(registry, code);
     registry.startRace(code);
     const startsAt = 10_000 + RACE_COUNTDOWN_MS;
     const length = snippet.code.length;
@@ -869,6 +889,7 @@ describe("concludeRace", () => {
     const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
     const code = twoPlayers(registry);
     registry.join(code, cy);
+    markReady(registry, code);
     registry.startRace(code);
     const startsAt = 5_000 + RACE_COUNTDOWN_MS;
     const length = snippet.code.length;
@@ -911,6 +932,7 @@ describe("concludeRace", () => {
     const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
     const code = twoPlayers(registry);
     registry.join(code, cy);
+    markReady(registry, code);
     registry.startRace(code);
     const startsAt = 8_000 + RACE_COUNTDOWN_MS;
     const length = snippet.code.length;
@@ -965,6 +987,7 @@ describe("concludeRace", () => {
     let time = 2_000;
     const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
     const code = twoPlayers(registry);
+    markReady(registry, code);
     registry.startRace(code);
     const startsAt = 2_000 + RACE_COUNTDOWN_MS;
     const length = snippet.code.length;
@@ -981,6 +1004,7 @@ describe("concludeRace", () => {
     expect(registry.listProgress(code)).toEqual([]);
 
     time = 50_000;
+    markReady(registry, code);
     const next = registry.startRace(code);
     expect(next).toEqual({ snippet, startsAt: 50_000 + RACE_COUNTDOWN_MS });
     expect(registry.raceState(code)).toEqual({ phase: "countdown", race: next });
@@ -1017,6 +1041,7 @@ describe("concludeRace", () => {
     let time = 1_000;
     const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
     const code = twoPlayers(registry);
+    markReady(registry, code);
     registry.startRace(code);
     const startsAt = 1_000 + RACE_COUNTDOWN_MS;
     const length = snippet.code.length;
@@ -1048,6 +1073,7 @@ describe("concludeRace", () => {
     ]);
     expect(registry.raceState(code)).toEqual({ phase: "waiting" });
     expect(registry.listPlayers(code)).toEqual([ada, bea]);
+    markReady(registry, code);
     expect(registry.startRace(code).startsAt).toBe(time + RACE_COUNTDOWN_MS);
   });
 
@@ -1056,6 +1082,7 @@ describe("concludeRace", () => {
     const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
     const code = twoPlayers(registry);
     registry.join(code, cy);
+    markReady(registry, code);
     registry.startRace(code);
     const startsAt = 3_000 + RACE_COUNTDOWN_MS;
     const length = snippet.code.length;
@@ -1084,6 +1111,7 @@ describe("concludeRace", () => {
     let time = 6_000;
     const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
     const code = twoPlayers(registry);
+    markReady(registry, code);
     registry.startRace(code);
     const startsAt = 6_000 + RACE_COUNTDOWN_MS;
     const length = snippet.code.length;
@@ -1122,6 +1150,7 @@ describe("concludeRace", () => {
     let time = 4_000;
     const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
     const code = twoPlayers(registry);
+    markReady(registry, code);
     registry.startRace(code);
     const startsAt = 4_000 + RACE_COUNTDOWN_MS;
 
@@ -1135,6 +1164,7 @@ describe("concludeRace", () => {
     ]);
     expect(registry.raceState(code)).toEqual({ phase: "waiting" });
     expect(registry.listProgress(code)).toEqual([]);
+    markReady(registry, code);
     expect(registry.startRace(code).snippet).toEqual(snippet);
   });
 
@@ -1143,6 +1173,7 @@ describe("concludeRace", () => {
     const registry = createRoomRegistry({ now: () => time, pickSnippet: () => snippet });
     const code = registry.joinOrCreate("AB12", ada).code;
     registry.join(code, { id: "ada-2", name: "Ada" });
+    markReady(registry, code);
     registry.startRace(code);
     const startsAt = 1_000 + RACE_COUNTDOWN_MS;
     const length = snippet.code.length;
@@ -1189,6 +1220,12 @@ function passage(id: string): Snippet {
     throw new Error(`missing snippet ${id}`);
   }
   return snippet;
+}
+
+function markReady(registry: RoomRegistry, code: string): void {
+  for (const player of registry.listPlayers(code)) {
+    registry.setReady(code, player.id, true);
+  }
 }
 
 function twoPlayers(registry: RoomRegistry): string {
