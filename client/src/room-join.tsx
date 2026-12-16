@@ -4,8 +4,9 @@
  * an invite link (`?room=<id>`). While the room is waiting, it also shows
  * whether this player is ready and a command to switch that mark. Start is
  * offered when fewer than two players are listed, or when every player is
- * ready. Otherwise the row says it is waiting for ready. The socket lives
- * in `useRoomConnection`. This component only renders.
+ * ready. Otherwise the row says it is waiting for ready, with how many are
+ * ready and the names that are not. The socket lives in `useRoomConnection`.
+ * This component only renders.
  */
 
 /**
@@ -19,6 +20,51 @@ export function roomStartReady(players: readonly { readonly ready?: boolean }[])
     return true;
   }
   return players.every((player) => player.ready === true);
+}
+
+/** How many players are ready, and the display names that are not. */
+export interface RoomReadyWait {
+  readonly ready: number;
+  readonly total: number;
+  /** Display names that have not marked ready, in join order. */
+  readonly waiting: readonly string[];
+  /** `waiting for ready · 1/2 · Bea` */
+  readonly label: string;
+}
+
+/**
+ * The ready count while two or more players are still waiting.
+ *
+ * `ready` is how many have marked ready, and `waiting` names the rest in
+ * join order. Fewer than two players, or a room where every player is
+ * ready, returns undefined: start is already offered, and there is nobody
+ * left to name.
+ */
+export function roomReadyWait(
+  players: readonly { readonly name: string; readonly ready?: boolean }[],
+): RoomReadyWait | undefined {
+  if (players.length < 2) {
+    return undefined;
+  }
+  const waiting: string[] = [];
+  let ready = 0;
+  for (const player of players) {
+    if (player.ready === true) {
+      ready += 1;
+    } else {
+      waiting.push(player.name);
+    }
+  }
+  if (waiting.length === 0) {
+    return undefined;
+  }
+  const total = players.length;
+  return {
+    ready,
+    total,
+    waiting,
+    label: `waiting for ready · ${ready}/${total} · ${waiting.join(" · ")}`,
+  };
 }
 
 import type { MouseEvent } from "react";
@@ -46,6 +92,7 @@ export function RoomJoin({
   ready,
   onReady,
   readyToStart,
+  readyWait,
 }: {
   readonly mode: RoomJoinMode;
   readonly roomId: string | undefined;
@@ -73,6 +120,11 @@ export function RoomJoin({
    * Absent means start can be offered.
    */
   readonly readyToStart?: boolean | undefined;
+  /**
+   * Ready count and the names still waiting. Absent leaves the row saying
+   * waiting for ready, without a count.
+   */
+  readonly readyWait?: RoomReadyWait | undefined;
 }) {
   const joining = normalizeRoomId(pendingRoom) ?? pendingRoom.trim();
   const invite = mode === "joined" && roomId !== undefined ? roomInviteQuery(roomId) : undefined;
@@ -127,8 +179,14 @@ export function RoomJoin({
             </button>
           ) : null}
           {canStart && !offerStart ? (
-            <span className="room-wait" data-start="waiting">
-              waiting for ready
+            <span
+              className="room-wait"
+              data-start="waiting"
+              data-ready-count={
+                readyWait !== undefined ? `${readyWait.ready}/${readyWait.total}` : undefined
+              }
+            >
+              {readyWait !== undefined ? readyWait.label : "waiting for ready"}
             </span>
           ) : null}
           <button type="button" className="room-action" onMouseDown={keepFocus} onClick={onLeave}>

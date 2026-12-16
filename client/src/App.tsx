@@ -27,7 +27,7 @@ import { sampleRoomRaceClock, syncRoomRaceClock, type RoomRaceClock } from "./ra
 import { RaceResults } from "./race-results.js";
 import { RaceStandings } from "./race-standings.js";
 import { draftRoomFromInvite, roomInviteUrl } from "./room-invite.js";
-import { RoomJoin, roomStartReady } from "./room-join.js";
+import { RoomJoin, roomReadyWait, roomStartReady } from "./room-join.js";
 import {
   advanceLanguagePassage,
   changeLanguagePassage,
@@ -596,6 +596,7 @@ export function App() {
         onLeave={leaveRoom}
         ready={selfReady}
         readyToStart={roomStartReady(room.players)}
+        readyWait={roomReadyWait(room.players)}
         onReady={joined ? markReady : undefined}
         inviteStatus={
           inviteCopy !== undefined && inviteCopy.roomId === connection.roomId
