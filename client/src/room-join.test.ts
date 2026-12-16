@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { draftRoomFromInvite } from "./room-invite.js";
-import { RoomJoin, roomStartReady } from "./room-join.js";
+import { RoomJoin, roomReadyWait, roomStartReady } from "./room-join.js";
 
 const quiet = {
   roomId: undefined,
@@ -263,6 +263,89 @@ describe("RoomJoin", () => {
     );
     expect(open).toContain(">start<");
     expect(open).not.toContain("waiting for ready");
+  });
+
+  it("counts who is ready and names who is not, in join order", () => {
+    expect(roomReadyWait([])).toBeUndefined();
+    expect(roomReadyWait([{ name: "Ada", ready: true }])).toBeUndefined();
+    expect(roomReadyWait([{ name: "Ada" }])).toBeUndefined();
+    expect(
+      roomReadyWait([
+        { name: "Ada", ready: true },
+        { name: "Bea", ready: true },
+      ]),
+    ).toBeUndefined();
+
+    expect(
+      roomReadyWait([
+        { name: "Ada", ready: false },
+        { name: "Bea (2)" },
+        { name: "Cy", ready: true },
+      ]),
+    ).toEqual({
+      ready: 1,
+      total: 3,
+      waiting: ["Ada", "Bea (2)"],
+      label: "waiting for ready · 1/3 · Ada · Bea (2)",
+    });
+
+    const waiting = roomReadyWait([
+      { name: "Ada", ready: true },
+      { name: "Bea" },
+    ]);
+    expect(waiting).toEqual({
+      ready: 1,
+      total: 2,
+      waiting: ["Bea"],
+      label: "waiting for ready · 1/2 · Bea",
+    });
+
+    const html = render(
+      createElement(RoomJoin, {
+        ...quiet,
+        mode: "joined",
+        roomId: "AB12",
+        name: "Ada",
+        canStart: true,
+        ready: true,
+        readyToStart: false,
+        readyWait: waiting,
+        onReady: () => undefined,
+      }),
+    );
+    expect(html).toContain('data-start="waiting"');
+    expect(html).toContain('data-ready-count="1/2"');
+    expect(html).toContain("waiting for ready · 1/2 · Bea");
+    expect(html).not.toContain(">start<");
+
+    const open = render(
+      createElement(RoomJoin, {
+        ...quiet,
+        mode: "joined",
+        roomId: "AB12",
+        name: "Ada",
+        canStart: true,
+        readyToStart: true,
+        readyWait: waiting,
+        onReady: () => undefined,
+      }),
+    );
+    expect(open).toContain(">start<");
+    expect(open).not.toContain("data-ready-count");
+    expect(open).not.toContain("waiting for ready");
+
+    const racing = render(
+      createElement(RoomJoin, {
+        ...quiet,
+        mode: "joined",
+        roomId: "AB12",
+        name: "Ada",
+        canStart: false,
+        readyWait: waiting,
+      }),
+    );
+    expect(racing).not.toContain("data-ready-count");
+    expect(racing).not.toContain("waiting for ready");
   });
 });
 
