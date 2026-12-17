@@ -27,6 +27,7 @@ import { sampleRoomRaceClock, syncRoomRaceClock, type RoomRaceClock } from "./ra
 import { RaceResults } from "./race-results.js";
 import { RaceStandings } from "./race-standings.js";
 import { draftRoomFromInvite, roomInviteUrl } from "./room-invite.js";
+import { DEFAULT_ROOM_DRAFT_NAME, loadRoomName, saveRoomName } from "./room-name.js";
 import { RoomJoin, roomReadyWait, roomStartReady } from "./room-join.js";
 import {
   advanceLanguagePassage,
@@ -71,6 +72,14 @@ function readRecentRuns(): readonly RecentRun[] {
     return loadRecentRuns(window.localStorage);
   } catch {
     return [];
+  }
+}
+
+function readRoomName(): string {
+  try {
+    return loadRoomName(window.localStorage);
+  } catch {
+    return DEFAULT_ROOM_DRAFT_NAME;
   }
 }
 
@@ -146,7 +155,7 @@ export function App() {
     language: "typescript",
     session: openPassage(openingSnippet),
   }));
-  const [draftName, setDraftName] = useState("guest");
+  const [draftName, setDraftName] = useState(() => readRoomName());
   const [draftRoom, setDraftRoom] = useState(() => draftRoomFromInvite(window.location.search));
   const [localError, setLocalError] = useState<string | undefined>(undefined);
   const [inviteCopy, setInviteCopy] = useState<
@@ -229,6 +238,17 @@ export function App() {
       screenRef.current?.focus();
     }
   }, [connection.phase]);
+
+  useEffect(() => {
+    if (!joined || request === undefined) {
+      return;
+    }
+    try {
+      saveRoomName(window.localStorage, request.name);
+    } catch {
+      // Joining does not depend on remembering the name.
+    }
+  }, [joined, request]);
 
   useEffect(() => {
     if (!joined) {
