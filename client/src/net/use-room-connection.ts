@@ -39,7 +39,8 @@ export interface RoomConnection {
   readonly notice: string | undefined;
   /** Present only after the server has listed this socket. */
   readonly link: RaceRoomLink | undefined;
-  readonly start: () => void;
+  /** Asks the server to start. A catalog language is sent; "any" is left off. */
+  readonly start: (language?: string) => void;
   /** Asks the server to mark this socket ready or not ready. */
   readonly setReady: (ready: boolean) => void;
   readonly leave: () => void;
@@ -148,11 +149,12 @@ export function useRoomConnection(request: RoomJoinRequest | undefined): RoomCon
     };
   }, [url, roomId, name, selfId, applyStep]);
 
-  const start = useCallback(() => {
+  const start = useCallback((language?: string) => {
     const socket = socketRef.current;
-    if (socket !== null) {
-      applyStep(socket, { type: "start" });
+    if (socket === null) {
+      return;
     }
+    applyStep(socket, language === undefined ? { type: "start" } : { type: "start", language });
   }, [applyStep]);
 
   const setReady = useCallback((ready: boolean) => {

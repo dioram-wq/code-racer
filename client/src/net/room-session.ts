@@ -9,6 +9,7 @@
  */
 
 import {
+  isLanguage,
   normalizePlayerId,
   normalizeRoomId,
   playerNameBase,
@@ -16,6 +17,7 @@ import {
   roomIdErrorMessage,
   type ErrorRoomMessage,
   type JoinRoomMessage,
+  type StartRaceMessage,
 } from "@code-racer/shared";
 import { parseServerRoomMessage } from "./race-protocol.js";
 
@@ -45,7 +47,7 @@ export type RoomSessionEvent =
   | { readonly type: "message"; readonly raw: string }
   | { readonly type: "close" }
   | { readonly type: "leave" }
-  | { readonly type: "start" }
+  | { readonly type: "start"; readonly language?: string }
   | { readonly type: "ready"; readonly ready: boolean }
   | { readonly type: "progress"; readonly position: number; readonly errors?: number };
 
@@ -126,9 +128,11 @@ export function createRoomSession(selfId: string): RoomSessionState {
  * `open` sends `join` once. A `players` frame that lists `selfId` in this
  * room marks the session joined and clears an error. A later list that drops
  * this id leaves the socket open but no longer joined. `start`, `ready`, and
- * `progress` are sent only after that. `leave` sends `leave` once the socket
- * is open and then closes the session. `close` records a disconnect unless the session
- * was already closed. The same state is returned when nothing changes.
+ * `progress` are sent only after that. A start includes `language` when that
+ * value is a catalog language, and leaves it off otherwise. `leave` sends
+ * `leave` once the socket is open and then closes the session. `close` records
+ * a disconnect unless the session was already closed. The same state is
+ * returned when nothing changes.
  */
 export function stepRoomSession(
   state: RoomSessionState,
@@ -145,7 +149,7 @@ export function stepRoomSession(
     case "leave":
       return leaveRoom(state);
     case "start":
-      return sendStart(state);
+      return sendStart(state, event.language);
     case "ready":
       return sendReady(state, event.ready);
     case "progress":
@@ -276,11 +280,24 @@ function leaveRoom(state: RoomSessionState): RoomSessionStep {
   };
 }
 
-function sendStart(state: RoomSessionState): RoomSessionStep {
+/**
+ * The start frame for the language selected on the race screen.
+ *
+ * A catalog language is included. "any", a missing value, and anything
+ * `isLanguage` rejects are left off, which asks the server for any language.
+ */
+export function startRaceMessage(language?: string): StartRaceMessage {
+  if (language !== undefined && isLanguage(language)) {
+    return { type: "start", language };
+  }
+  return { type: "start" };
+}
+
+function sendStart(state: RoomSessionState, language: string | undefined): RoomSessionStep {
   if (state.phase !== "joined") {
     return quiet(state);
   }
-  return { state, send: [JSON.stringify({ type: "start" })] };
+  return { state, send: [JSON.stringify(startRaceMessage(language))] };
 }
 
 function sendReady(state: RoomSessionState, ready: boolean): RoomSessionStep {

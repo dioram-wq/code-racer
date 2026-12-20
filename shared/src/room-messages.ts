@@ -1,7 +1,8 @@
 /**
  * JSON messages for a multiplayer room.
  *
- * The client sends `join`, `leave`, `start`, `ready`, and `progress`. A join may
+ * The client sends `join`, `leave`, `start`, `ready`, and `progress`. A start
+ * may name a catalog language; leaving it off asks for any language. A join may
  * include a player id the client already knows; otherwise the server assigns
  * one. The server broadcasts `players` to the sockets still in the room when
  * membership changes, and again when a player marks ready or not ready. A
@@ -26,7 +27,7 @@
  * hyphens, with its case preserved.
  */
 
-import type { Snippet } from "./snippets.js";
+import { isLanguage, LANGUAGES, type Language, type Snippet } from "./snippets.js";
 
 /** Longest room id accepted by `normalizeRoomId`, after trimming. */
 export const MAX_ROOM_ID_LENGTH = 16;
@@ -71,9 +72,15 @@ export interface LeaveRoomMessage {
   readonly type: "leave";
 }
 
-/** Asks the server to start a race in the socket's current room. */
+/**
+ * Asks the server to start a race in the socket's current room.
+ *
+ * `language`, when set, is a catalog language. The server picks the snippet
+ * from that language. Absent means any language in the catalog.
+ */
 export interface StartRaceMessage {
   readonly type: "start";
+  readonly language?: Language;
 }
 
 /**
@@ -240,6 +247,12 @@ export function playerIdErrorMessage(): string {
   return `Player id must be 1 to ${MAX_PLAYER_ID_LENGTH} letters, digits, or hyphens`;
 }
 
+/** Why a start language was rejected. Absent still means any catalog language. */
+export function startLanguageErrorMessage(): string {
+  const listed = LANGUAGES.join(", ").replace(/, ([^,]+)$/, ", or $1");
+  return `Start language must be ${listed}`;
+}
+
 /**
  * Trims and uppercases a room id. Returns undefined when the id is missing
  * or not 1 to 16 letters or digits.
@@ -341,10 +354,12 @@ export function normalizePlayerId(playerId: string): string | undefined {
 /**
  * Reads one client payload. A successful `join` carries the canonical room
  * id and the base name from `playerNameBase`, plus a player id when the
- * client sent one that `normalizePlayerId` accepts. A successful `ready`
- * carries a boolean. A successful `progress` carries a non-negative integer
- * position, and `errors` when the client sent a non-negative integer count
- * of incorrect insertions. Extra fields are ignored.
+ * client sent one that `normalizePlayerId` accepts. A successful `start`
+ * carries `language` when the client sent one that `isLanguage` accepts.
+ * Leaving it off means any catalog language. A successful `ready` carries a
+ * boolean. A successful `progress` carries a non-negative integer position,
+ * and `errors` when the client sent a non-negative integer count of
+ * incorrect insertions. Extra fields are ignored.
  */
 export function parseClientRoomMessage(raw: string): ParseClientRoomMessageResult {
   let value: unknown;
@@ -362,7 +377,7 @@ export function parseClientRoomMessage(raw: string): ParseClientRoomMessageResul
     return { ok: true, message: { type: "leave" } };
   }
   if (record.type === "start") {
-    return { ok: true, message: { type: "start" } };
+    return parseStart(record);
   }
   if (record.type === "progress") {
     return parseProgress(record);
@@ -420,6 +435,16 @@ function readJoinPlayerId(value: unknown): JoinPlayerIdResult {
     };
   }
   return { ok: true, value: playerId };
+}
+
+function parseStart(record: Record<string, unknown>): ParseClientRoomMessageResult {
+  if (record.language === undefined) {
+    return { ok: true, message: { type: "start" } };
+  }
+  if (typeof record.language !== "string" || !isLanguage(record.language)) {
+    return malformed(startLanguageErrorMessage());
+  }
+  return { ok: true, message: { type: "start", language: record.language } };
 }
 
 function parseReady(record: Record<string, unknown>): ParseClientRoomMessageResult {

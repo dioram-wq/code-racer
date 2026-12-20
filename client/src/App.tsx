@@ -446,6 +446,8 @@ export function App() {
   }
 
   function chooseLanguage(language: RaceLanguage) {
+    // Waiting in a room has no race snippet, so the row can change before start.
+    // A countdown or a race keeps the shared passage until the buffer is finished.
     setRace((current) =>
       racePassageIsOnScreen(current, room.snippet, joined)
         ? current
@@ -508,7 +510,7 @@ export function App() {
   }
 
   function startRace() {
-    connection.start();
+    connection.start(race.language);
     screenRef.current?.focus();
   }
 

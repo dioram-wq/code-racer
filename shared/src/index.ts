@@ -44,6 +44,7 @@ export {
   playerIdErrorMessage,
   playerNameErrorMessage,
   roomIdErrorMessage,
+  startLanguageErrorMessage,
 } from "./room-messages.js";
 export type {
   ClientRoomMessage,

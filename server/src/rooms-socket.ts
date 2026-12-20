@@ -3,6 +3,7 @@ import type { Server as HttpServer } from "node:http";
 import {
   parseClientRoomMessage,
   type ErrorRoomMessage,
+  type Language,
   type PlayersRoomMessage,
   type ProgressRoomMessage,
   type RaceResultEntry,
@@ -26,10 +27,11 @@ import {
  * WebSocket rooms on the HTTP server.
  *
  * A client joins with `{ "type": "join", "roomId", "name" }`, leaves with
- * `{ "type": "leave" }`, starts a race with `{ "type": "start" }`, marks
- * ready with `{ "type": "ready", "ready" }`, and reports a character position
- * with `{ "type": "progress", "position" }`. That report
- * may include `errors`, the incorrect insertions to score when the race ends.
+ * `{ "type": "leave" }`, starts a race with `{ "type": "start" }` (and an
+ * optional catalog `language`), marks ready with `{ "type": "ready", "ready" }`,
+ * and reports a character position with `{ "type": "progress", "position" }`.
+ * That report may include `errors`, the incorrect insertions to score when
+ * the race ends.
  * A ready mark is stored on that player and the room's player list is
  * broadcast again. `ready` is true on the list when the player has marked
  * it, and absent when they have not. Joining starts not ready. A race starts
@@ -39,7 +41,8 @@ import {
  * join for a room id creates the room in the in-memory registry. Every
  * membership change, and every accepted ready mark, is broadcast as
  * `{ "type": "players", "roomId", "players" }` to the sockets still in that
- * room, in join order. A successful start picks a snippet, stores a countdown
+ * room, in join order. A successful start picks a snippet in the language the
+ * start named, or from the whole catalog when it named none, stores a countdown
  * on the room, and broadcasts `{ "type": "race-start", "roomId", "snippet",
  * "startsAt" }` to those same sockets. A progress report is accepted only
  * while that race is running, and the accepted position is broadcast to the
@@ -141,7 +144,7 @@ export function attachRoomServer(
       return;
     }
     if (parsed.message.type === "start") {
-      startRace(socket);
+      startRace(socket, parsed.message.language);
       return;
     }
     if (parsed.message.type === "progress") {
@@ -199,7 +202,7 @@ export function attachRoomServer(
     publishResults(current.roomId);
   }
 
-  function startRace(socket: WebSocket): void {
+  function startRace(socket: WebSocket, language: Language | undefined): void {
     const current = membership.get(socket);
     if (current === undefined) {
       send(socket, { type: "error", code: "not-in-room", message: "Not in a room" });
@@ -207,7 +210,7 @@ export function attachRoomServer(
     }
     let race: RoomRace;
     try {
-      race = registry.startRace(current.roomId);
+      race = registry.startRace(current.roomId, language);
     } catch (error: unknown) {
       if (error instanceof RoomRegistryError) {
         send(socket, registryError(error));

@@ -55,11 +55,15 @@ describe("parseClientRoomMessage", () => {
   });
 
   it("parses start and ignores extra fields", () => {
+    expect(parseClientRoomMessage(JSON.stringify({ type: "start", roomId: 12 }))).toEqual({
+      ok: true,
+      message: { type: "start" },
+    });
     expect(
       parseClientRoomMessage(JSON.stringify({ type: "start", roomId: 12, language: "rust" })),
     ).toEqual({
       ok: true,
-      message: { type: "start" },
+      message: { type: "start", language: "rust" },
     });
   });
 

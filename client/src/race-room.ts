@@ -39,7 +39,8 @@ export function adoptRacePassage(current: LanguagePassage, snippet: Snippet): La
  * race's snippet, and the local buffer has not finished.
  *
  * The language row uses this to avoid swapping the shared passage for a
- * local one. A finished passage is free to change.
+ * local one. A joined room that is still waiting has no snippet, so the
+ * row can change before start. A finished passage is free to change.
  */
 export function racePassageIsOnScreen(
   current: LanguagePassage,
