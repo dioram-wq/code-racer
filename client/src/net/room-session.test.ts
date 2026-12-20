@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { PLAYER_ID_PATTERN, playerNameErrorMessage, roomIdErrorMessage } from "@code-racer/shared";
+import {
+  LANGUAGES,
+  parseClientRoomMessage,
+  PLAYER_ID_PATTERN,
+  playerNameErrorMessage,
+  roomIdErrorMessage,
+} from "@code-racer/shared";
 import {
   createRoomSession,
   joinRoomFailure,
@@ -8,6 +14,7 @@ import {
   roomJoinBlocker,
   roomJoinMode,
   roomSocketUrl,
+  startRaceMessage,
   stepRoomSession,
   type KnownJoin,
   type RoomSessionEvent,
@@ -154,6 +161,32 @@ describe("stepRoomSession", () => {
     for (const position of [-1, 1.5, Number.NaN]) {
       expect(quiet(joined, { type: "progress", position })).toBe(true);
     }
+  });
+
+  it("sends the selected language on start and leaves any off the frame", () => {
+    const opened = open();
+    expect(quiet(opened, { type: "start", language: "rust" })).toBe(true);
+
+    const joined = apply(opened, players("AB12", [member("Ab-1", "Ada")]));
+    for (const language of LANGUAGES) {
+      const start = stepRoomSession(joined, { type: "start", language }, join);
+      expect(start.state).toBe(joined);
+      expect(start.send).toEqual([JSON.stringify(startRaceMessage(language))]);
+      expect(parseClientRoomMessage(start.send[0] ?? "")).toEqual({
+        ok: true,
+        message: { type: "start", language },
+      });
+    }
+
+    expect(startRaceMessage("any")).toEqual({ type: "start" });
+    expect(startRaceMessage(undefined)).toEqual({ type: "start" });
+    expect(startRaceMessage("ruby")).toEqual({ type: "start" });
+    expect(stepRoomSession(joined, { type: "start", language: "any" }, join).send.map(parse)).toEqual([
+      { type: "start" },
+    ]);
+    expect(stepRoomSession(joined, { type: "start" }, join).send.map(parse)).toEqual([
+      { type: "start" },
+    ]);
   });
 
   it("sends a ready mark only after the join is acknowledged", () => {

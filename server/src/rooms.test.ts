@@ -1,4 +1,11 @@
-import { calculateAccuracy, calculateWpm, getSnippet, type Snippet } from "@code-racer/shared";
+import {
+  calculateAccuracy,
+  calculateWpm,
+  getSnippet,
+  startLanguageErrorMessage,
+  type Language,
+  type Snippet,
+} from "@code-racer/shared";
 import { describe, expect, it } from "vitest";
 import {
   MIN_RACE_PLAYERS,
@@ -401,6 +408,74 @@ describe("startRace", () => {
     expect(race).toEqual({ snippet: chosen, startsAt: startedAt + RACE_COUNTDOWN_MS });
     expect(registry.raceState(code)).toEqual({ phase: "countdown", race });
     expect(registry.listPlayers(code)).toEqual([ada, bea]);
+  });
+
+  it("picks a snippet in the requested language and any language when none is named", () => {
+    const seen: (Language | undefined)[] = [];
+    const python = passage("py-average");
+    const javascript = passage("js-sum");
+    let time = 1_000;
+    const registry = createRoomRegistry({
+      now: () => time,
+      pickSnippet(language) {
+        seen.push(language);
+        return language === "python" ? python : javascript;
+      },
+    });
+    const code = twoPlayers(registry);
+    markReady(registry, code);
+
+    expect(registry.startRace(code, "python")).toEqual({
+      snippet: python,
+      startsAt: time + RACE_COUNTDOWN_MS,
+    });
+
+    time = time + RACE_COUNTDOWN_MS + RACE_LIMIT_MS;
+    expect(registry.concludeRace(code)).toEqual([
+      { playerId: "ada", name: "Ada", finished: false },
+      { playerId: "bea", name: "Bea", finished: false },
+    ]);
+    markReady(registry, code);
+    expect(registry.startRace(code).snippet).toEqual(javascript);
+    expect(seen).toEqual(["python", undefined]);
+  });
+
+  it("asks the shared catalog for the language named on start", () => {
+    const registry = createRoomRegistry({ now: () => 4_000 });
+    const code = twoPlayers(registry);
+    markReady(registry, code);
+
+    const race = registry.startRace(code, "rust");
+
+    expect(race.snippet.language).toBe("rust");
+    expect(getSnippet(race.snippet.id)).toEqual(race.snippet);
+    expect(race.startsAt).toBe(4_000 + RACE_COUNTDOWN_MS);
+  });
+
+  it("rejects a language the catalog does not have and does not pick a snippet", () => {
+    let picked = false;
+    const registry = createRoomRegistry({
+      now: () => 1,
+      pickSnippet() {
+        picked = true;
+        return chosen;
+      },
+    });
+    const code = twoPlayers(registry);
+    markReady(registry, code);
+
+    expect(() => registry.startRace(code, "ruby" as Language)).toThrow(
+      expect.objectContaining({
+        code: "invalid-language",
+        message: startLanguageErrorMessage(),
+      }),
+    );
+    expect(picked).toBe(false);
+    expect(registry.raceState(code)).toEqual({ phase: "waiting" });
+    expect(registry.listPlayers(code)).toEqual([
+      { id: "ada", name: "Ada", ready: true },
+      { id: "bea", name: "Bea", ready: true },
+    ]);
   });
 
   it("uses the shared catalog and the real clock when neither is injected", () => {

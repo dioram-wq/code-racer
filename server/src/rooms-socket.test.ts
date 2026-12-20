@@ -4,6 +4,8 @@ import {
   calculateWpm,
   getSnippet,
   playerIdErrorMessage,
+  startLanguageErrorMessage,
+  type Language,
   type Snippet,
 } from "@code-racer/shared";
 import { afterEach, describe, expect, it } from "vitest";
@@ -352,6 +354,86 @@ describe("room sockets", () => {
     };
     expect(JSON.parse(await camSeesDee)).toEqual(others);
     expect(JSON.parse(await deeInbox.next())).toEqual(others);
+  });
+
+  it("starts the race on a snippet in the language the start named", async () => {
+    const rust = passage("rs-clamp");
+    const javascript = passage("js-sum");
+    const seen: (Language | undefined)[] = [];
+    const now = 1_700_000_000_000;
+    const running = await start({
+      registry: createRoomRegistry({
+        now: () => now,
+        pickSnippet(language) {
+          seen.push(language);
+          return language === "rust" ? rust : javascript;
+        },
+      }),
+    });
+    const ada = await connect(running);
+    const bea = await connect(running);
+    const adaInbox = new Inbox(ada);
+    const beaInbox = new Inbox(bea);
+    await joinBoth(ada, adaInbox, bea, beaInbox);
+    await markReady([
+      { socket: ada, inbox: adaInbox },
+      { socket: bea, inbox: beaInbox },
+    ]);
+
+    const adaSeesRace = adaInbox.next();
+    const beaSeesRace = beaInbox.next();
+    bea.send(json({ type: "start", language: "rust" }));
+
+    const race = {
+      type: "race-start",
+      roomId: "AB12",
+      snippet: rust,
+      startsAt: now + RACE_COUNTDOWN_MS,
+    };
+    expect(JSON.parse(await adaSeesRace)).toEqual(race);
+    expect(JSON.parse(await beaSeesRace)).toEqual(race);
+    expect(seen).toEqual(["rust"]);
+    expect(running.registry.raceState("AB12")).toEqual({
+      phase: "countdown",
+      race: { snippet: rust, startsAt: race.startsAt },
+    });
+  });
+
+  it("rejects a start language the catalog does not have and leaves the room waiting", async () => {
+    const running = await start({ registry: fixedRegistry() });
+    const ada = await connect(running);
+    const bea = await connect(running);
+    const adaInbox = new Inbox(ada);
+    const beaInbox = new Inbox(bea);
+    await joinBoth(ada, adaInbox, bea, beaInbox);
+    await markReady([
+      { socket: ada, inbox: adaInbox },
+      { socket: bea, inbox: beaInbox },
+    ]);
+
+    bea.send(json({ type: "start", language: "ruby" }));
+    expect(JSON.parse(await beaInbox.next())).toEqual({
+      type: "error",
+      code: "malformed",
+      message: startLanguageErrorMessage(),
+    });
+    expect(running.registry.raceState("AB12")).toEqual({ phase: "waiting" });
+    expect(running.registry.listPlayers("AB12")).toEqual([
+      { id: "p1", name: "Ada", ready: true },
+      { id: "p2", name: "Bea", ready: true },
+    ]);
+
+    const adaSeesRace = adaInbox.next();
+    const beaSeesRace = beaInbox.next();
+    bea.send(json({ type: "start" }));
+    const race = {
+      type: "race-start",
+      roomId: "AB12",
+      snippet: passage("ts-clamp"),
+      startsAt: 10_000 + RACE_COUNTDOWN_MS,
+    };
+    expect(JSON.parse(await adaSeesRace)).toEqual(race);
+    expect(JSON.parse(await beaSeesRace)).toEqual(race);
   });
 
   it("sends the countdown race to a player who joins later", async () => {

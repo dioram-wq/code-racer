@@ -66,6 +66,15 @@ describe("adoptRacePassage", () => {
 });
 
 describe("racePassageIsOnScreen", () => {
+  it("lets a waiting room choose a language and keeps a countdown snippet locked", () => {
+    const waiting = passage(clamp, "python");
+    expect(racePassageIsOnScreen(waiting, undefined, true)).toBe(false);
+
+    const countdown = passage(clamp, "python");
+    expect(racePassageIsOnScreen(countdown, clamp, true)).toBe(true);
+    expect(racePassageIsOnScreen(countdown, clamp, false)).toBe(false);
+  });
+
   it("is true only while a joined race's snippet is the unfinished passage", () => {
     const current = passage(clamp);
     expect(racePassageIsOnScreen(current, clamp, true)).toBe(true);

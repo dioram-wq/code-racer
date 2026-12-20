@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PLAYER_NAME,
+  LANGUAGES,
   MAX_PLAYER_ID_LENGTH,
   MAX_PLAYER_NAME_LENGTH,
   MAX_ROOM_ID_LENGTH,
@@ -14,6 +15,7 @@ import {
   playerNameBase,
   playerNameErrorMessage,
   roomIdErrorMessage,
+  startLanguageErrorMessage,
   uniquePlayerName,
 } from "./index.js";
 
@@ -65,6 +67,43 @@ describe("parseClientRoomMessage", () => {
       ok: true,
       message: { type: "start", language: "rust" },
     });
+  });
+
+  it("parses a catalog language on start and serializes that message back", () => {
+    expect(startLanguageErrorMessage()).toBe(
+      "Start language must be javascript, typescript, python, go, or rust",
+    );
+    for (const language of LANGUAGES) {
+      const message = { type: "start" as const, language };
+      const raw = JSON.stringify(message);
+      const parsed = parseClientRoomMessage(raw);
+      expect(parsed).toEqual({ ok: true, message });
+      if (parsed.ok) {
+        expect(JSON.stringify(parsed.message)).toBe(raw);
+        expect(parseClientRoomMessage(JSON.stringify(parsed.message))).toEqual(parsed);
+      }
+    }
+    const anyLanguage = parseClientRoomMessage(
+      JSON.stringify({ type: "start", roomId: 12, language: undefined }),
+    );
+    expect(anyLanguage).toEqual({ ok: true, message: { type: "start" } });
+    if (anyLanguage.ok) {
+      expect(JSON.stringify(anyLanguage.message)).toBe(JSON.stringify({ type: "start" }));
+    }
+  });
+
+  it("rejects a start language the catalog does not have", () => {
+    const error = {
+      type: "error",
+      code: "malformed",
+      message: startLanguageErrorMessage(),
+    };
+    for (const language of ["ruby", "any", "Rust", "GO", "", " go ", null, 1, true, false]) {
+      expect(parseClientRoomMessage(JSON.stringify({ type: "start", language }))).toEqual({
+        ok: false,
+        error,
+      });
+    }
   });
 
   it("parses a ready mark and ignores extra fields", () => {
