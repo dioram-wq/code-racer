@@ -28,7 +28,10 @@ export interface PickSnippetOptions {
    * exclusions always return the same snippet.
    */
   readonly seed?: number;
-  /** Skip these ids so a race can avoid repeating the passage just played. */
+  /**
+   * Skip these ids so a race can avoid repeating the passage just played.
+   * When every matching snippet is excluded, the exclusions are ignored.
+   */
   readonly excludeIds?: readonly string[];
 }
 
@@ -165,8 +168,10 @@ export function getSnippet(id: string): Snippet | undefined {
  * A seed makes the choice depend only on that seed, the language, and the
  * excluded ids. Without a seed, the choice uses `Math.random`.
  *
- * Throws when the language is unknown, the seed is not a non-negative
- * integer, or every matching snippet was excluded.
+ * Throws when the language is unknown or the seed is not a non-negative
+ * integer. When every matching snippet is excluded, the exclusions are
+ * ignored and a snippet is chosen from that language, or from the whole
+ * catalog when no language was set.
  */
 export function pickSnippet(options: PickSnippetOptions = {}): Snippet {
   if (options.language !== undefined) {
@@ -176,8 +181,10 @@ export function pickSnippet(options: PickSnippetOptions = {}): Snippet {
     assertSeed(options.seed);
   }
 
+  const matching = listSnippets(options.language);
   const excluded = new Set(options.excludeIds ?? []);
-  const pool = listSnippets(options.language).filter((snippet) => !excluded.has(snippet.id));
+  const filtered = matching.filter((snippet) => !excluded.has(snippet.id));
+  const pool = filtered.length > 0 ? filtered : matching;
   if (pool.length === 0) {
     throw new RangeError("no snippets match the given language and exclusions");
   }

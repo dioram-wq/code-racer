@@ -27,10 +27,12 @@ import {
  * ready. A join starts not ready. A room with at least `MIN_RACE_PLAYERS`
  * can start one race once every player is ready. That start clears the marks.
  * The registry picks a snippet. A start that names a language keeps that
- * pick inside it. The registry stores a countdown, and reports that race as
- * racing once `startsAt` is reached. While the race is racing, a player can
- * report how many characters they have typed. That position cannot pass the
- * snippet or move backward, and reaching the end marks the player finished.
+ * pick inside it. The next race in that room skips the snippet from the race
+ * just played when another match remains. The registry stores a countdown,
+ * and reports that race as racing once `startsAt` is reached. While the race
+ * is racing, a player can report how many characters they have typed. That
+ * position cannot pass the snippet or move backward, and reaching the end
+ * marks the player finished.
  * `listProgress` returns those accepted positions in join order, so a player
  * who arrives during the countdown or the race can be shown the current
  * standings. A progress report may also carry how many incorrect insertions
@@ -133,6 +135,15 @@ export class RoomRegistryError extends Error {
   }
 }
 
+/** Ids a room start asks `pickSnippet` to skip. */
+export interface PickRoomSnippetOptions {
+  /**
+   * Skip these ids so the next race can avoid the passage just played.
+   * Undefined on a room's first race.
+   */
+  readonly excludeIds?: readonly string[] | undefined;
+}
+
 export interface CreateRoomRegistryOptions {
   /**
    * Returns a number in [0, 1), like `Math.random`. Tests pass a fixed
@@ -143,10 +154,14 @@ export interface CreateRoomRegistryOptions {
   readonly codeLength?: number;
   /**
    * Passage for `startRace`. Receives the requested language, or undefined
-   * when the start asked for any language. Defaults to `pickSnippet` from
-   * the shared catalog.
+   * when the start asked for any language, and the previous race's snippet
+   * id when the room has already started one. Defaults to `pickSnippet` from
+   * the shared catalog. A callback that only reads the language still works.
    */
-  readonly pickSnippet?: (language?: Language) => Snippet;
+  readonly pickSnippet?: (
+    language?: Language,
+    options?: PickRoomSnippetOptions,
+  ) => Snippet;
   /** Unix time in milliseconds. Defaults to `Date.now`. */
   readonly now?: () => number;
 }
@@ -177,9 +192,11 @@ export interface RoomRegistry {
   /**
    * Picks a snippet and stores a countdown on the room. `language`, when
    * set, limits that pick to one catalog language. An omitted language uses
-   * the whole catalog. Rejects when a race is already stored, the room has
-   * fewer than `MIN_RACE_PLAYERS`, any player is not ready, or `language`
-   * is not a catalog language. A successful start clears every ready mark.
+   * the whole catalog. The pick skips the snippet from this room's previous
+   * race when another match remains. Rejects when a race is already stored,
+   * the room has fewer than `MIN_RACE_PLAYERS`, any player is not ready, or
+   * `language` is not a catalog language. A successful start clears every
+   * ready mark.
    */
   startRace(code: string, language?: Language): RoomRace;
   /**
@@ -238,6 +255,11 @@ interface MutableRoom {
   finishes: Map<string, FinishMark>;
   /** Next `FinishMark.seq`. Earlier reports rank ahead when the clock matches. */
   nextFinish: number;
+  /**
+   * Snippet id from the last race this room started. Kept after that race
+   * ends so the next start can skip it. Undefined until the first start.
+   */
+  lastSnippetId: string | undefined;
 }
 
 /**
@@ -249,8 +271,8 @@ export function createRoomRegistry(options?: CreateRoomRegistryOptions): RoomReg
   const codeLength = readCodeLength(options?.codeLength ?? ROOM_CODE_LENGTH);
   const pickSnippet =
     options?.pickSnippet ??
-    ((language?: Language) =>
-      language === undefined ? pickCatalogSnippet() : pickCatalogSnippet({ language }));
+    ((language?: Language, pick?: PickRoomSnippetOptions) =>
+      catalogSnippet(language, pick?.excludeIds));
   const now = options?.now ?? Date.now;
   const rooms = new Map<string, MutableRoom>();
   const roomByPlayer = new Map<string, string>();
@@ -402,9 +424,16 @@ export function createRoomRegistry(options?: CreateRoomRegistryOptions): RoomReg
       }
       const requested = readStartLanguage(language);
       const startsAt = readNow(now) + RACE_COUNTDOWN_MS;
-      const race: RoomRace = { snippet: readSnippet(pickSnippet(requested)), startsAt };
+      const lastSnippetId = room.lastSnippetId;
+      const snippet = readSnippet(
+        pickSnippet(requested, {
+          excludeIds: lastSnippetId ? [lastSnippetId] : undefined,
+        }),
+      );
+      const race: RoomRace = { snippet, startsAt };
       clearReady(room);
       room.race = race;
+      room.lastSnippetId = snippet.id;
       return copyRace(race);
     },
 
@@ -517,6 +546,7 @@ function emptyRoom(code: string, players: Player[]): MutableRoom {
     errors: new Map(),
     finishes: new Map(),
     nextFinish: 0,
+    lastSnippetId: undefined,
   };
 }
 
@@ -704,6 +734,19 @@ function readNow(now: () => number): number {
     throw new RoomRegistryError("invalid-clock", "now() must return a finite number");
   }
   return value;
+}
+
+/** Catalog pick for a room start. `excludeIds` is omitted on the first race. */
+function catalogSnippet(
+  language: Language | undefined,
+  excludeIds: readonly string[] | undefined,
+): Snippet {
+  if (language === undefined) {
+    return excludeIds === undefined ? pickCatalogSnippet() : pickCatalogSnippet({ excludeIds });
+  }
+  return excludeIds === undefined
+    ? pickCatalogSnippet({ language })
+    : pickCatalogSnippet({ language, excludeIds });
 }
 
 function readStartLanguage(language: Language | undefined): Language | undefined {
