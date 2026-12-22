@@ -2,6 +2,7 @@ import {
   calculateAccuracy,
   calculateWpm,
   getSnippet,
+  pickSnippet,
   startLanguageErrorMessage,
   type Language,
   type Snippet,
@@ -13,6 +14,7 @@ import {
   RACE_LIMIT_MS,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
+  type PickRoomSnippetOptions,
   type Player,
   RoomRegistryError,
   createRoomRegistry,
@@ -675,6 +677,169 @@ describe("startRace", () => {
     expect(() => unknownLanguage.startRace("AB12")).toThrow(
       expect.objectContaining({ code: "invalid-snippet" }),
     );
+  });
+
+  it("does not repeat the previous snippet on the next race", () => {
+    let time = 1_000;
+    const registry = createRoomRegistry({
+      now: () => time,
+      pickSnippet: seededPick(4),
+    });
+    const code = twoPlayers(registry);
+    markReady(registry, code);
+    const first = registry.startRace(code);
+
+    expect(getSnippet(first.snippet.id)).toEqual(first.snippet);
+
+    time = first.startsAt + RACE_LIMIT_MS;
+    expect(registry.concludeRace(code)).toBeDefined();
+    markReady(registry, code);
+    const second = registry.startRace(code);
+
+    expect(second.snippet.id).not.toBe(first.snippet.id);
+    expect(getSnippet(second.snippet.id)).toEqual(second.snippet);
+  });
+
+  it("does not repeat the previous snippet when the next race keeps the language", () => {
+    let time = 1_000;
+    const registry = createRoomRegistry({
+      now: () => time,
+      pickSnippet: seededPick(4),
+    });
+    const code = twoPlayers(registry);
+    markReady(registry, code);
+    const first = registry.startRace(code, "go");
+
+    expect(first.snippet.language).toBe("go");
+
+    time = first.startsAt + RACE_LIMIT_MS;
+    expect(registry.concludeRace(code)).toBeDefined();
+    markReady(registry, code);
+    const second = registry.startRace(code, "go");
+
+    expect(second.snippet.language).toBe("go");
+    expect(second.snippet.id).not.toBe(first.snippet.id);
+  });
+
+  it("starts a room's first race and a later race in another language", () => {
+    const seen: { language?: Language; excludeIds?: readonly string[] }[] = [];
+    let time = 1_000;
+    const registry = createRoomRegistry({
+      now: () => time,
+      pickSnippet(language, options) {
+        seen.push({ language, excludeIds: options?.excludeIds });
+        return seededPick(4)(language, options);
+      },
+    });
+    const code = twoPlayers(registry);
+    markReady(registry, code);
+    const first = registry.startRace(code, "python");
+
+    expect(first.snippet.language).toBe("python");
+    expect(getSnippet(first.snippet.id)).toEqual(first.snippet);
+    expect(seen).toEqual([{ language: "python", excludeIds: undefined }]);
+
+    time = first.startsAt + RACE_LIMIT_MS;
+    expect(registry.concludeRace(code)).toBeDefined();
+    markReady(registry, code);
+    const second = registry.startRace(code, "rust");
+
+    expect(second.snippet.language).toBe("rust");
+    expect(getSnippet(second.snippet.id)).toEqual(second.snippet);
+    expect(seen[1]).toEqual({ language: "rust", excludeIds: [first.snippet.id] });
+  });
+
+  it("asks the shared catalog to skip the previous snippet", () => {
+    const random = Math.random;
+    Math.random = () => 0;
+    try {
+      let time = 1_000;
+      const registry = createRoomRegistry({ now: () => time });
+      const code = twoPlayers(registry);
+      markReady(registry, code);
+      const first = registry.startRace(code, "go");
+
+      time = first.startsAt + RACE_LIMIT_MS;
+      expect(registry.concludeRace(code)).toBeDefined();
+      markReady(registry, code);
+      const second = registry.startRace(code, "go");
+
+      expect(first.snippet.language).toBe("go");
+      expect(second.snippet.language).toBe("go");
+      expect(second.snippet.id).not.toBe(first.snippet.id);
+      expect(getSnippet(second.snippet.id)).toEqual(second.snippet);
+    } finally {
+      Math.random = random;
+    }
+  });
+
+  it("remembers the last snippet separately in each room", () => {
+    const seen: { language?: Language; excludeIds?: readonly string[] }[] = [];
+    let time = 1_000;
+    const registry = createRoomRegistry({
+      now: () => time,
+      pickSnippet(language, options) {
+        seen.push({ language, excludeIds: options?.excludeIds });
+        return seededPick(4)(language, options);
+      },
+    });
+    const left = registry.joinOrCreate("LEFT", ada).code;
+    registry.join(left, bea);
+    const right = registry.joinOrCreate("RIGHT", { id: "cy", name: "Cy" }).code;
+    registry.join(right, { id: "di", name: "Di" });
+
+    markReady(registry, left);
+    const leftFirst = registry.startRace(left, "go");
+    markReady(registry, right);
+    const rightFirst = registry.startRace(right, "rust");
+
+    expect(leftFirst.snippet.id).not.toBe(rightFirst.snippet.id);
+
+    time = leftFirst.startsAt + RACE_LIMIT_MS;
+    expect(registry.concludeRace(left)).toBeDefined();
+    expect(registry.concludeRace(right)).toBeDefined();
+
+    markReady(registry, left);
+    const leftSecond = registry.startRace(left, "go");
+    markReady(registry, right);
+    const rightSecond = registry.startRace(right, "rust");
+
+    expect(leftSecond.snippet.id).not.toBe(leftFirst.snippet.id);
+    expect(rightSecond.snippet.id).not.toBe(rightFirst.snippet.id);
+    expect(seen).toEqual([
+      { language: "go", excludeIds: undefined },
+      { language: "rust", excludeIds: undefined },
+      { language: "go", excludeIds: [leftFirst.snippet.id] },
+      { language: "rust", excludeIds: [rightFirst.snippet.id] },
+    ]);
+  });
+
+  it("starts again when the selection has only one snippet", () => {
+    const only = passage("js-sum");
+    const seen: (readonly string[] | undefined)[] = [];
+    let time = 1_000;
+    const registry = createRoomRegistry({
+      now: () => time,
+      pickSnippet(_language, options) {
+        seen.push(options?.excludeIds);
+        const excluded = new Set(options?.excludeIds ?? []);
+        const pool = [only].filter((snippet) => !excluded.has(snippet.id));
+        return pool[0] ?? only;
+      },
+    });
+    const code = twoPlayers(registry);
+    markReady(registry, code);
+    const first = registry.startRace(code, "javascript");
+
+    expect(first.snippet).toEqual(only);
+
+    time = first.startsAt + RACE_LIMIT_MS;
+    expect(registry.concludeRace(code)).toBeDefined();
+    markReady(registry, code);
+    const second = registry.startRace(code, "javascript");
+
+    expect(second.snippet).toEqual(only);
+    expect(seen).toEqual([undefined, [only.id]]);
   });
 
   it("reports a missing room", () => {
@@ -1353,6 +1518,21 @@ function passage(id: string): Snippet {
     throw new Error(`missing snippet ${id}`);
   }
   return snippet;
+}
+
+/** Same seed every time, so a repeated pick is the previous snippet unless that id is excluded. */
+function seededPick(seed: number) {
+  return (language?: Language, options?: PickRoomSnippetOptions): Snippet => {
+    const excludeIds = options?.excludeIds;
+    if (language === undefined) {
+      return excludeIds === undefined
+        ? pickSnippet({ seed })
+        : pickSnippet({ seed, excludeIds });
+    }
+    return excludeIds === undefined
+      ? pickSnippet({ language, seed })
+      : pickSnippet({ language, seed, excludeIds });
+  };
 }
 
 function markReady(registry: RoomRegistry, code: string): void {

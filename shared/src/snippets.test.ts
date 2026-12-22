@@ -90,9 +90,20 @@ describe("pickSnippet", () => {
     expect(pickSnippet({ language: "python", seed: 3, excludeIds })).toEqual(keep);
   });
 
-  it("throws when every matching snippet is excluded", () => {
-    const excludeIds = listSnippets("go").map((snippet) => snippet.id);
-    expect(() => pickSnippet({ language: "go", seed: 1, excludeIds })).toThrow(RangeError);
+  it("falls back to the matching snippets when every one was excluded", () => {
+    const go = listSnippets("go");
+    const excludeIds = go.map((snippet) => snippet.id);
+    const picked = pickSnippet({ language: "go", seed: 1, excludeIds });
+
+    expect(go).toContainEqual(picked);
+    expect(picked).toEqual(pickSnippet({ language: "go", seed: 1 }));
+    expect(pickSnippet({ language: "go", seed: 1, excludeIds })).toEqual(picked);
+
+    const catalog = listSnippets();
+    const allIds = catalog.map((snippet) => snippet.id);
+    const any = pickSnippet({ seed: 2, excludeIds: allIds });
+    expect(catalog).toContainEqual(any);
+    expect(any).toEqual(pickSnippet({ seed: 2 }));
   });
 
   it("rejects a seed that is not a non-negative integer", () => {
