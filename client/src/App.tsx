@@ -1,10 +1,4 @@
-import {
-  backspace,
-  getSnippet,
-  typeCharacter,
-  type Snippet,
-  type TypingState,
-} from "@code-racer/shared";
+import { backspace, typeCharacter, type TypingState } from "@code-racer/shared";
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import {
   joinRoomFailure,
@@ -33,9 +27,15 @@ import {
   advanceLanguagePassage,
   changeLanguagePassage,
   RACE_LANGUAGES,
+  selectSnippetForLanguage,
   type LanguagePassage,
   type RaceLanguage,
 } from "./race-language.js";
+import {
+  DEFAULT_RACE_LANGUAGE,
+  loadRememberedLanguage,
+  saveRememberedLanguage,
+} from "./remembered-language.js";
 import {
   commitPersonalBest,
   PersonalBestLine,
@@ -83,15 +83,21 @@ function readRoomName(): string {
   }
 }
 
-function loadSnippet(): Snippet {
-  const found = getSnippet("ts-clamp");
-  if (found === undefined) {
-    throw new Error("missing snippet: ts-clamp");
+function readRememberedLanguage(): RaceLanguage {
+  try {
+    return loadRememberedLanguage(window.localStorage);
+  } catch {
+    return DEFAULT_RACE_LANGUAGE;
   }
-  return found;
 }
 
-const openingSnippet = loadSnippet();
+function openingRace(): LanguagePassage {
+  const language = readRememberedLanguage();
+  return {
+    language,
+    session: openPassage(selectSnippetForLanguage(language)),
+  };
+}
 
 function isTypingKey(key: string): boolean {
   return key === "Backspace" || key === "Enter" || key === "Tab" || key.length === 1;
@@ -151,10 +157,7 @@ function LanguageChoices({
 
 export function App() {
   const screenRef = useRef<HTMLElement>(null);
-  const [race, setRace] = useState<LanguagePassage>(() => ({
-    language: "typescript",
-    session: openPassage(openingSnippet),
-  }));
+  const [race, setRace] = useState<LanguagePassage>(openingRace);
   const [draftName, setDraftName] = useState(() => readRoomName());
   const [draftRoom, setDraftRoom] = useState(() => draftRoomFromInvite(window.location.search));
   const [localError, setLocalError] = useState<string | undefined>(undefined);
@@ -448,11 +451,19 @@ export function App() {
   function chooseLanguage(language: RaceLanguage) {
     // Waiting in a room has no race snippet, so the row can change before start.
     // A countdown or a race keeps the shared passage until the buffer is finished.
+    if (racePassageIsOnScreen(race, room.snippet, joined)) {
+      return;
+    }
     setRace((current) =>
       racePassageIsOnScreen(current, room.snippet, joined)
         ? current
         : changeLanguagePassage(current, language),
     );
+    try {
+      saveRememberedLanguage(window.localStorage, language);
+    } catch {
+      // Choosing a language does not depend on remembering it.
+    }
   }
 
   function joinRoom() {
