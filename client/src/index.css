@@ -362,6 +362,29 @@ body {
   outline-offset: 3px;
 }
 
+.typing-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  margin: 1rem 0 0;
+}
+
+.typing-progress-label,
+.typing-progress-count,
+.typing-progress-percent {
+  color: var(--dim);
+}
+
+.typing-progress-bar {
+  color: var(--green);
+}
+
+.typing-progress[data-finished="true"] .typing-progress-bar,
+.typing-progress[data-finished="true"] .typing-progress-percent {
+  color: var(--amber);
+}
+
 .standings {
   margin: 1rem 0 0;
 }

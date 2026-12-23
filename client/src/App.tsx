@@ -26,6 +26,7 @@ import {
   type RaceResultCopyStatus,
 } from "./race-result-copy.js";
 import { RaceStandings } from "./race-standings.js";
+import { TypingProgressLine, typingProgress } from "./typing-progress.js";
 import { draftRoomFromInvite, roomInviteUrl } from "./room-invite.js";
 import { DEFAULT_ROOM_DRAFT_NAME, loadRoomName, saveRoomName } from "./room-name.js";
 import { RoomJoin, roomReadyWait, roomStartReady } from "./room-join.js";
@@ -242,6 +243,11 @@ export function App() {
   const countdownStartsAt = joined ? room.startsAt : undefined;
   const countdown = raceCountdown(countdownStartsAt, Math.max(countdownSample, Date.now()));
   const snippet = session.snippet;
+  const localProgress = typingProgress(
+    session.typing.cursor,
+    snippet.code.length,
+    countdown.holding,
+  );
 
   useEffect(() => {
     screenRef.current?.focus();
@@ -722,6 +728,7 @@ export function App() {
           ),
         )}
       </pre>
+      <TypingProgressLine progress={localProgress} />
       <RaceStandings rows={others} />
       <RaceResults results={room.results} selfId={connection.selfId} />
       <p className={stats.finished ? "hint result" : "hint"} aria-live="polite">
