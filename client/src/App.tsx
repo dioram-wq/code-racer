@@ -19,6 +19,12 @@ import { nextCountdownSample, raceCountdown, RaceCountdownLine } from "./race-co
 import { adoptRacePassage, racePassageIsOnScreen } from "./race-room.js";
 import { sampleRoomRaceClock, syncRoomRaceClock, type RoomRaceClock } from "./race-room-clock.js";
 import { RaceResults } from "./race-results.js";
+import {
+  copyRaceResult,
+  raceResultClipboard,
+  raceResultCopyVisible,
+  type RaceResultCopyStatus,
+} from "./race-result-copy.js";
 import { RaceStandings } from "./race-standings.js";
 import { draftRoomFromInvite, roomInviteUrl } from "./room-invite.js";
 import { DEFAULT_ROOM_DRAFT_NAME, loadRoomName, saveRoomName } from "./room-name.js";
@@ -164,6 +170,9 @@ export function App() {
   const [inviteCopy, setInviteCopy] = useState<
     { readonly roomId: string; readonly text: string } | undefined
   >(undefined);
+  const [resultCopy, setResultCopy] = useState<
+    { readonly finishId: string; readonly text: RaceResultCopyStatus } | undefined
+  >(undefined);
   const [request, setRequest] = useState<RoomJoinRequest | undefined>(undefined);
   const [countdownSample, setCountdownSample] = useState(() => Date.now());
   const [roomClock, setRoomClock] = useState<RoomRaceClock | undefined>(undefined);
@@ -177,6 +186,8 @@ export function App() {
   const bestDecisions = useRef(new Map<string, PersonalBestOutcome>());
   const recentRunMemory = useRef(new Map<string, readonly RecentRun[]>());
   const joinedRoomRef = useRef<string | undefined>(undefined);
+  const finishIdRef = useRef<string | undefined>(undefined);
+  const showResultCopyRef = useRef(false);
   const connection = useRoomConnection(request);
   const { session } = race;
   const progress = useRaceProgress({
@@ -352,6 +363,23 @@ export function App() {
   );
   const personalBest =
     bestNote !== undefined && bestNote.finishId === finishId ? bestNote.outcome : undefined;
+  finishIdRef.current = finishId;
+  const showResultCopy = raceResultCopyVisible(
+    finishId !== undefined,
+    joined || roomSample.active,
+    countdown.holding,
+  );
+  showResultCopyRef.current = showResultCopy;
+  const resultCopyStatus =
+    showResultCopy && resultCopy !== undefined && resultCopy.finishId === finishId
+      ? resultCopy.text
+      : undefined;
+
+  useEffect(() => {
+    if (!showResultCopy) {
+      setResultCopy(undefined);
+    }
+  }, [showResultCopy, finishId]);
 
   useEffect(() => {
     if (finishId === undefined) {
@@ -492,6 +520,27 @@ export function App() {
     setRequest(undefined);
     setLocalError(undefined);
     setInviteCopy(undefined);
+  }
+
+  function copyFinishedResult() {
+    const id = finishIdRef.current;
+    if (id === undefined || !showResultCopy) {
+      return;
+    }
+    void copyRaceResult(
+      {
+        language: snippet.language,
+        wpm: stats.wpm,
+        accuracy: stats.accuracy,
+        elapsedMs: stats.elapsedMs,
+      },
+      raceResultClipboard(navigator),
+    ).then((text) => {
+      if (finishIdRef.current !== id || !showResultCopyRef.current) {
+        return;
+      }
+      setResultCopy({ finishId: id, text });
+    });
   }
 
   function copyInviteLink() {
@@ -678,6 +727,23 @@ export function App() {
       <p className={stats.finished ? "hint result" : "hint"} aria-live="polite">
         {countdown.holding ? "wait for the start" : formatPassageResult(stats.resultLabel)}
       </p>
+      {showResultCopy ? (
+        <p className="copy-result-row">
+          <button
+            type="button"
+            className="copy-result"
+            onMouseDown={keepScreenFocus}
+            onClick={copyFinishedResult}
+          >
+            copy result
+          </button>
+          {resultCopyStatus !== undefined ? (
+            <span className="copy-result-status" role="status" data-copy-status={resultCopyStatus}>
+              {resultCopyStatus}
+            </span>
+          ) : null}
+        </p>
+      ) : null}
       <MissedCharacters
         misses={stats.finished && !roomSample.active ? session.typing.misses : undefined}
       />

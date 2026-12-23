@@ -271,6 +271,46 @@ body {
   color: var(--text);
 }
 
+.copy-result-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.55rem;
+  margin: 0.75rem 0 0;
+}
+
+.copy-result {
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--amber);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--amber);
+  font: inherit;
+  cursor: pointer;
+}
+
+.copy-result:hover {
+  background: var(--amber);
+  color: var(--bg);
+}
+
+.copy-result:focus-visible {
+  outline: 1px solid var(--amber);
+  outline-offset: 3px;
+}
+
+.copy-result-status {
+  color: var(--dim);
+}
+
+.copy-result-status[data-copy-status="copied"] {
+  color: var(--green);
+}
+
+.copy-result-status[data-copy-status="could not copy"] {
+  color: var(--amber);
+}
+
 .misses {
   margin: 0.35rem 0 0;
   color: var(--text);
