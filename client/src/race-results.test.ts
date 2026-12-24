@@ -102,6 +102,55 @@ describe("RaceResults", () => {
     expect(
       renderToStaticMarkup(createElement(RaceResults, { results: undefined, selfId: "ada" })),
     ).toBe("");
+    expect(
+      renderToStaticMarkup(
+        createElement(RaceResults, {
+          results: undefined,
+          selfId: "ada",
+          onCopyStandings: () => undefined,
+        }),
+      ),
+    ).toBe("");
+  });
+
+  it("offers copy standings only when a copy command is wired in", () => {
+    const hidden = renderToStaticMarkup(
+      createElement(RaceResults, { results: places, selfId: "ada" }),
+    );
+    expect(hidden).not.toContain("copy standings");
+
+    const shown = renderToStaticMarkup(
+      createElement(RaceResults, {
+        results: places,
+        selfId: "ada",
+        onCopyStandings: () => undefined,
+      }),
+    );
+    expect(shown).toContain("copy standings");
+    expect(shown).not.toContain("data-copy-status");
+
+    const copied = renderToStaticMarkup(
+      createElement(RaceResults, {
+        results: places,
+        selfId: "ada",
+        copyStatus: "copied",
+        onCopyStandings: () => undefined,
+      }),
+    );
+    expect(copied).toContain('data-copy-status="copied"');
+    expect(copied).toContain(">copied<");
+
+    const failed = renderToStaticMarkup(
+      createElement(RaceResults, {
+        results: [],
+        selfId: "ada",
+        copyStatus: "could not copy",
+        onCopyStandings: () => undefined,
+      }),
+    );
+    expect(failed).toContain("no finishes");
+    expect(failed).toContain("copy standings");
+    expect(failed).toContain('data-copy-status="could not copy"');
   });
 
   it("says when the race ended with nobody finished", () => {
