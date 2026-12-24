@@ -78,13 +78,18 @@ export function resultRows(
  *
  * Renders nothing before a race-results frame. An empty list is a race that
  * ended with nobody left in the room. A player who did not finish is a row.
+ * When `onCopyStandings` is set, the section also offers copy standings.
  */
 export function RaceResults({
   results,
   selfId,
+  copyStatus,
+  onCopyStandings,
 }: {
   readonly results: readonly RaceResultEntry[] | undefined;
   readonly selfId: string | undefined;
+  readonly copyStatus?: string | undefined;
+  readonly onCopyStandings?: (() => void) | undefined;
 }) {
   if (results === undefined) {
     return null;
@@ -128,6 +133,29 @@ export function RaceResults({
           </tbody>
         </table>
       )}
+      {onCopyStandings !== undefined ? (
+        <p className="copy-standings-row">
+          <button
+            type="button"
+            className="copy-standings"
+            onMouseDown={(event) => {
+              event.preventDefault();
+            }}
+            onClick={onCopyStandings}
+          >
+            copy standings
+          </button>
+          {copyStatus !== undefined ? (
+            <span
+              className="copy-standings-status"
+              role="status"
+              data-copy-status={copyStatus}
+            >
+              {copyStatus}
+            </span>
+          ) : null}
+        </p>
+      ) : null}
     </section>
   );
 }
