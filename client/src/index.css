@@ -351,6 +351,15 @@ body {
   color: var(--amber);
 }
 
+.wpm-timeline {
+  margin: 0.35rem 0 0;
+  color: var(--text);
+}
+
+.wpm-timeline-spark {
+  color: var(--green);
+}
+
 .misses {
   margin: 0.35rem 0 0;
   color: var(--text);

@@ -72,6 +72,14 @@ import {
 import { MissedCharacters } from "./race-misses.js";
 import { formatPassageResult, isNextSnippetKey, openPassage } from "./race-passage.js";
 import {
+  EMPTY_WPM_TIMELINE_RUN,
+  syncWpmTimelineSamples,
+  WpmTimeline,
+  wpmTimelineRecording,
+  wpmTimelineRunKey,
+  wpmTimelineVisible,
+} from "./race-wpm-timeline.js";
+import {
   advanceRaceTiming,
   isRaceClockRunning,
   liveRaceStats,
@@ -198,6 +206,7 @@ export function App() {
   const bestDecisions = useRef(new Map<string, PersonalBestOutcome>());
   const recentRunMemory = useRef(new Map<string, readonly RecentRun[]>());
   const joinedRoomRef = useRef<string | undefined>(undefined);
+  const wpmTimelineRun = useRef(EMPTY_WPM_TIMELINE_RUN);
   const finishIdRef = useRef<string | undefined>(undefined);
   const showResultCopyRef = useRef(false);
   const standingsKeyRef = useRef<string | undefined>(undefined);
@@ -261,6 +270,19 @@ export function App() {
     snippet.code.length,
     countdown.holding,
   );
+  const inRoomRace = joined || roomSample.active;
+  wpmTimelineRun.current = syncWpmTimelineSamples(wpmTimelineRun.current, {
+    key: wpmTimelineRunKey(snippet.id, session.timing.startedAt),
+    recording: wpmTimelineRecording(
+      session.timing.startedAt !== null,
+      inRoomRace,
+      countdown.holding,
+    ),
+    elapsedMs: stats.elapsedMs,
+    wpm: stats.wpm,
+    finished: stats.finished,
+  });
+  const showWpmTimeline = wpmTimelineVisible(stats.finished, inRoomRace, countdown.holding);
 
   useEffect(() => {
     screenRef.current?.focus();
@@ -814,6 +836,7 @@ export function App() {
           ) : null}
         </p>
       ) : null}
+      <WpmTimeline samples={wpmTimelineRun.current.samples} visible={showWpmTimeline} />
       <MissedCharacters
         misses={stats.finished && !roomSample.active ? session.typing.misses : undefined}
       />
