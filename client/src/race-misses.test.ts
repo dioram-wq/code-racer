@@ -2,7 +2,12 @@ import { backspace, createTypingState, typeCharacter, typeText } from "@code-rac
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { formatMissedCharacter, formatMissedCharacters, MissedCharacters } from "./race-misses.js";
+import {
+  formatMissedCharacter,
+  formatMissedCharacters,
+  formatMissedSubstitution,
+  MissedCharacters,
+} from "./race-misses.js";
 
 describe("formatMissedCharacter", () => {
   it("writes space, newline, and tab out, and leaves other characters as they are", () => {
@@ -12,6 +17,16 @@ describe("formatMissedCharacter", () => {
     expect(formatMissedCharacter(";")).toBe(";");
     expect(formatMissedCharacter("a")).toBe("a");
     expect(formatMissedCharacter("<")).toBe("<");
+  });
+});
+
+describe("formatMissedSubstitution", () => {
+  it("joins the expected character, an arrow, and what was typed instead", () => {
+    expect(formatMissedSubstitution("o", "x")).toBe("o→x");
+    expect(formatMissedSubstitution(";", ":")).toBe(";→:");
+    expect(formatMissedSubstitution(" ", "\t")).toBe("space→tab");
+    expect(formatMissedSubstitution("\n", " ")).toBe("newline→space");
+    expect(formatMissedSubstitution("\t", "x")).toBe("tab→x");
   });
 });
 
@@ -25,35 +40,45 @@ describe("formatMissedCharacters", () => {
     expect(formatMissedCharacters(clean.misses)).toBeNull();
   });
 
-  it("lists the most-missed expected characters, with whitespace written out", () => {
+  it("lists the most-missed substitutions, with whitespace written out", () => {
     const label = formatMissedCharacters([
-      { expected: ";" },
-      { expected: " " },
-      { expected: ";" },
-      { expected: "\n" },
-      { expected: ";" },
-      { expected: "\t" },
-      { expected: " " },
+      { expected: ";", actual: ":" },
+      { expected: " ", actual: "\t" },
+      { expected: ";", actual: ":" },
+      { expected: "\n", actual: " " },
+      { expected: ";", actual: "'" },
+      { expected: "\t", actual: " " },
+      { expected: " ", actual: "\t" },
     ]);
 
-    expect(label).toBe("missed · ; ×3 · space ×2 · newline ×1 · tab ×1");
+    expect(label).toBe("missed · ;→: ×2 · space→tab ×2 · newline→space ×1 · ;→' ×1 · tab→space ×1");
     expect(label?.includes("\n")).toBe(false);
     expect(label?.includes("\t")).toBe(false);
     expect(label?.includes("  ")).toBe(false);
   });
 
-  it("stops at five expected characters and keeps a tie in first-miss order", () => {
+  it("stops at five substitutions and keeps a tie in first-miss order", () => {
     expect(
       formatMissedCharacters([
-        { expected: "a" },
-        { expected: "b" },
-        { expected: "b" },
-        { expected: "c" },
-        { expected: "d" },
-        { expected: "e" },
-        { expected: "f" },
+        { expected: "a", actual: "s" },
+        { expected: "b", actual: "n" },
+        { expected: "b", actual: "n" },
+        { expected: "c", actual: "v" },
+        { expected: "d", actual: "f" },
+        { expected: "e", actual: "r" },
+        { expected: "f", actual: "g" },
       ]),
-    ).toBe("missed · b ×2 · a ×1 · c ×1 · d ×1 · e ×1");
+    ).toBe("missed · b→n ×2 · a→s ×1 · c→v ×1 · d→f ×1 · e→r ×1");
+  });
+
+  it("keeps the same expected character as separate rows when the typed character differs", () => {
+    expect(
+      formatMissedCharacters([
+        { expected: "o", actual: "x" },
+        { expected: "o", actual: "p" },
+        { expected: "o", actual: "x" },
+      ]),
+    ).toBe("missed · o→x ×2 · o→p ×1");
   });
 
   it("counts a correction that was backspaced", () => {
@@ -63,7 +88,7 @@ describe("formatMissedCharacters", () => {
 
     expect(state.finished).toBe(true);
     expect(state.errorCount).toBe(0);
-    expect(formatMissedCharacters(state.misses)).toBe("missed · a ×2");
+    expect(formatMissedCharacters(state.misses)).toBe("missed · a→X ×1 · a→Y ×1");
   });
 });
 
@@ -87,7 +112,7 @@ describe("MissedCharacters", () => {
 
     expect(html).toContain('class="misses"');
     expect(html).toContain('aria-live="polite"');
-    expect(html).toContain("missed · space ×2 · tab ×1 · newline ×1");
+    expect(html).toContain("missed · tab→space ×1 · space→x ×1 · newline→y ×1 · space→z ×1");
     expect(html.includes("\n")).toBe(false);
     expect(html.includes("\t")).toBe(false);
   });
@@ -98,7 +123,7 @@ describe("MissedCharacters", () => {
 
     expect(state.finished).toBe(true);
     expect(render(createElement(MissedCharacters, { misses: state.misses }))).toContain(
-      "missed · o ×1",
+      "missed · o→X ×1",
     );
   });
 
@@ -112,8 +137,8 @@ describe("MissedCharacters", () => {
       }),
     );
 
-    expect(html).toContain("missed · &lt; ×1 · &amp; ×1");
-    expect(html).not.toContain("< ×1");
+    expect(html).toContain("missed · &lt;→x ×1 · &amp;→y ×1");
+    expect(html).not.toContain("<→x ×1");
   });
 });
 

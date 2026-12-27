@@ -9,6 +9,7 @@ import {
   createTypingState,
   getSnippet,
   topMissedCharacters,
+  topMissedSubstitutions,
   typeCharacter,
   typeText,
 } from "./index.js";
@@ -422,6 +423,132 @@ describe("topMissedCharacters", () => {
   });
 });
 
+describe("topMissedSubstitutions", () => {
+  it("returns nothing when nothing was mistyped", () => {
+    expect(topMissedSubstitutions([])).toEqual([]);
+
+    const clean = typeText(createTypingState("a b\n\tc"), "a b\n\tc");
+    expect(clean.finished).toBe(true);
+    expect(clean.misses).toEqual([]);
+    expect(topMissedSubstitutions(clean.misses)).toEqual([]);
+  });
+
+  it("counts each expected and typed pair, most misses first", () => {
+    const misses = [
+      { expected: ";", actual: ":" },
+      { expected: " ", actual: "\t" },
+      { expected: ";", actual: ":" },
+      { expected: "a", actual: "s" },
+      { expected: ";", actual: "'" },
+      { expected: " ", actual: "\t" },
+    ];
+
+    expect(topMissedSubstitutions(misses)).toEqual([
+      { expected: ";", actual: ":", count: 2 },
+      { expected: " ", actual: "\t", count: 2 },
+      { expected: "a", actual: "s", count: 1 },
+      { expected: ";", actual: "'", count: 1 },
+    ]);
+    expect(misses).toEqual([
+      { expected: ";", actual: ":" },
+      { expected: " ", actual: "\t" },
+      { expected: ";", actual: ":" },
+      { expected: "a", actual: "s" },
+      { expected: ";", actual: "'" },
+      { expected: " ", actual: "\t" },
+    ]);
+  });
+
+  it("keeps the same expected character as separate rows when the typed character differs", () => {
+    expect(
+      topMissedSubstitutions([
+        { expected: "o", actual: "x" },
+        { expected: "o", actual: "p" },
+        { expected: "o", actual: "x" },
+      ]),
+    ).toEqual([
+      { expected: "o", actual: "x", count: 2 },
+      { expected: "o", actual: "p", count: 1 },
+    ]);
+  });
+
+  it("keeps the first miss ahead when the counts tie, including at the cutoff", () => {
+    expect(
+      topMissedSubstitutions([
+        { expected: "b", actual: "n" },
+        { expected: "a", actual: "s" },
+        { expected: "a", actual: "s" },
+        { expected: "b", actual: "n" },
+      ]),
+    ).toEqual([
+      { expected: "b", actual: "n", count: 2 },
+      { expected: "a", actual: "s", count: 2 },
+    ]);
+
+    const misses = [
+      { expected: "z", actual: "x" },
+      { expected: "z", actual: "x" },
+      { expected: "a", actual: "s" },
+      { expected: "b", actual: "n" },
+      { expected: "c", actual: "v" },
+      { expected: "d", actual: "f" },
+      { expected: "e", actual: "r" },
+    ];
+    expect(topMissedSubstitutions(misses)).toEqual([
+      { expected: "z", actual: "x", count: 2 },
+      { expected: "a", actual: "s", count: 1 },
+      { expected: "b", actual: "n", count: 1 },
+      { expected: "c", actual: "v", count: 1 },
+      { expected: "d", actual: "f", count: 1 },
+    ]);
+    expect(topMissedSubstitutions(misses, 3)).toEqual([
+      { expected: "z", actual: "x", count: 2 },
+      { expected: "a", actual: "s", count: 1 },
+      { expected: "b", actual: "n", count: 1 },
+    ]);
+  });
+
+  it("treats space, newline, and tab as different characters on either side", () => {
+    expect(
+      topMissedSubstitutions([
+        { expected: " ", actual: "\t" },
+        { expected: "\n", actual: " " },
+        { expected: "\t", actual: " " },
+        { expected: " ", actual: "\t" },
+        { expected: " ", actual: "x" },
+      ]),
+    ).toEqual([
+      { expected: " ", actual: "\t", count: 2 },
+      { expected: "\n", actual: " ", count: 1 },
+      { expected: "\t", actual: " ", count: 1 },
+      { expected: " ", actual: "x", count: 1 },
+    ]);
+  });
+
+  it("defaults to five rows and rejects a limit that is not a positive integer", () => {
+    const misses = ["a", "b", "c", "d", "e", "f"].map((expected) => ({
+      expected,
+      actual: "x",
+    }));
+
+    expect(topMissedSubstitutions(misses)).toHaveLength(TOP_MISSED_CHARACTERS);
+    expect(topMissedSubstitutions(misses).map((row) => row.expected)).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+    ]);
+    expect(topMissedSubstitutions(misses, 1)).toEqual([{ expected: "a", actual: "x", count: 1 }]);
+    expect(topMissedSubstitutions(misses, undefined)).toHaveLength(TOP_MISSED_CHARACTERS);
+    expect(() => topMissedSubstitutions(misses, 0)).toThrow(RangeError);
+    expect(() => topMissedSubstitutions(misses, -1)).toThrow(RangeError);
+    expect(() => topMissedSubstitutions(misses, 1.5)).toThrow(RangeError);
+    expect(() => topMissedSubstitutions([], Number.NaN)).toThrow(RangeError);
+    expect(() => topMissedSubstitutions([], Number.POSITIVE_INFINITY)).toThrow(RangeError);
+  });
+});
+
 describe("miss log", () => {
   it("counts a mistake that is still in the buffer, and not a later match", () => {
     const state = typeText(createTypingState("abcd"), "abXd");
@@ -466,6 +593,10 @@ describe("miss log", () => {
     expect(state.correctCharacters).toBe(3);
     expect(state.misses).toBe(corrected);
     expect(topMissedCharacters(state.misses)).toEqual([{ expected: "a", count: 2 }]);
+    expect(topMissedSubstitutions(state.misses)).toEqual([
+      { expected: "a", actual: "X", count: 1 },
+      { expected: "a", actual: "Y", count: 1 },
+    ]);
   });
 
   it("does not record a correct character, including one that is deleted", () => {
@@ -509,6 +640,11 @@ describe("miss log", () => {
       { expected: " ", count: 1 },
       { expected: "\n", count: 1 },
       { expected: "\t", count: 1 },
+    ]);
+    expect(topMissedSubstitutions(state.misses)).toEqual([
+      { expected: " ", actual: "x", count: 1 },
+      { expected: "\n", actual: "x", count: 1 },
+      { expected: "\t", actual: " ", count: 1 },
     ]);
   });
 
