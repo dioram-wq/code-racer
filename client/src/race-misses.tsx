@@ -1,17 +1,19 @@
 /**
- * Characters mistyped most often, under a finished single-player result.
+ * Substitutions mistyped most often, under a finished single-player result.
  *
  * The counts come from the typing engine's miss log. A wrong insertion
- * still counts after backspace. The line lists at most five expected
- * characters, most misses first. Space, newline, and tab are written out
- * so a blank glyph is not the whole readout. A clean run, a passage that
- * is still open, and a room race pass no misses and render nothing.
+ * still counts after backspace. The line lists at most five expected and
+ * typed pairs, most misses first: the expected character, an arrow, and
+ * what was typed instead. The same expected character typed as two
+ * different characters is two rows. Space, newline, and tab are written
+ * out so a blank glyph is not the whole readout. A clean run, a passage
+ * that is still open, and a room race pass no misses and render nothing.
  */
 
-import { topMissedCharacters, type CharacterMiss } from "@code-racer/shared";
+import { topMissedSubstitutions, type CharacterMiss } from "@code-racer/shared";
 
 /**
- * A visible token for one expected character.
+ * A visible token for one expected or typed character.
  *
  * Space, newline, and tab are words. Any other character is itself.
  */
@@ -29,19 +31,26 @@ export function formatMissedCharacter(expected: string): string {
 }
 
 /**
- * `missed · space ×2 · ; ×1`, or null when there is nothing to show.
+ * `o→x`, with space, newline, and tab written out on both sides.
+ */
+export function formatMissedSubstitution(expected: string, actual: string): string {
+  return `${formatMissedCharacter(expected)}→${formatMissedCharacter(actual)}`;
+}
+
+/**
+ * `missed · o→x ×2 · space→tab ×1`, or null when there is nothing to show.
  *
  * `undefined` is not a finished single-player passage. An empty list is a
  * clean run.
  */
 export function formatMissedCharacters(
-  misses: readonly Pick<CharacterMiss, "expected">[] | undefined,
+  misses: readonly CharacterMiss[] | undefined,
 ): string | null {
   if (misses === undefined || misses.length === 0) {
     return null;
   }
-  const parts = topMissedCharacters(misses).map(
-    (row) => `${formatMissedCharacter(row.expected)} ×${row.count}`,
+  const parts = topMissedSubstitutions(misses).map(
+    (row) => `${formatMissedSubstitution(row.expected, row.actual)} ×${row.count}`,
   );
   return `missed · ${parts.join(" · ")}`;
 }

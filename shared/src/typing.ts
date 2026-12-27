@@ -11,8 +11,9 @@
  * are the buffer after backspaces, which is what `calculateWpm` and
  * `calculateAccuracy` accept. `misses` is the other record: each incorrect
  * insertion stays, including one later deleted with backspace, so a finished
- * passage still knows which expected characters were mistyped. `started` and
- * `finished` tell the caller when to start and stop that clock.
+ * passage still knows which expected characters were mistyped and what was
+ * typed instead. `started` and `finished` tell the caller when to start and
+ * stop that clock.
  */
 
 /** Whether the character at one index matches the target. */
@@ -43,8 +44,19 @@ export interface MissedCharacter {
 }
 
 /**
- * How many expected characters `topMissedCharacters` returns when no limit
- * is passed. The single-player result readout uses this.
+ * One substitution and how many times it was typed.
+ *
+ * `expected` is the target character. `actual` is what was typed instead.
+ */
+export interface MissedSubstitution {
+  readonly expected: string;
+  readonly actual: string;
+  readonly count: number;
+}
+
+/**
+ * How many rows `topMissedCharacters` and `topMissedSubstitutions` return
+ * when no limit is passed. The single-player result readout uses this.
  */
 export const TOP_MISSED_CHARACTERS = 5;
 
@@ -191,6 +203,71 @@ export function topMissedCharacters(
   }
   ranked.sort((left, right) => right.count - left.count || left.firstIndex - right.firstIndex);
   return ranked.slice(0, limit).map((row) => ({ expected: row.expected, count: row.count }));
+}
+
+/**
+ * Rank substitutions by how often they were typed.
+ *
+ * Each miss counts once for its `expected` and `actual` pair. The same
+ * expected character typed as two different characters is two rows. A
+ * mistake that was backspaced and then corrected still counts, because
+ * backspace leaves it in the miss log, and typing that pair again counts
+ * again. A correct insertion is not a miss. Ties keep the order of the
+ * first miss of that pair. The result is at most `limit` rows, most
+ * misses first. An empty list is a clean run. `limit` defaults to
+ * {@link TOP_MISSED_CHARACTERS}.
+ */
+export function topMissedSubstitutions(
+  misses: readonly CharacterMiss[],
+  limit = TOP_MISSED_CHARACTERS,
+): readonly MissedSubstitution[] {
+  if (!Number.isSafeInteger(limit) || limit < 1) {
+    throw new RangeError("limit must be a positive integer");
+  }
+
+  const tallies = new Map<
+    string,
+    { expected: string; actual: string; count: number; firstIndex: number }
+  >();
+  for (let index = 0; index < misses.length; index += 1) {
+    const miss = misses[index];
+    if (miss === undefined) {
+      continue;
+    }
+    const key = substitutionKey(miss.expected, miss.actual);
+    const tally = tallies.get(key);
+    if (tally === undefined) {
+      tallies.set(key, {
+        expected: miss.expected,
+        actual: miss.actual,
+        count: 1,
+        firstIndex: index,
+      });
+      continue;
+    }
+    tallies.set(key, {
+      expected: tally.expected,
+      actual: tally.actual,
+      count: tally.count + 1,
+      firstIndex: tally.firstIndex,
+    });
+  }
+
+  const ranked: { expected: string; actual: string; count: number; firstIndex: number }[] = [];
+  for (const tally of tallies.values()) {
+    ranked.push(tally);
+  }
+  ranked.sort((left, right) => right.count - left.count || left.firstIndex - right.firstIndex);
+  return ranked.slice(0, limit).map((row) => ({
+    expected: row.expected,
+    actual: row.actual,
+    count: row.count,
+  }));
+}
+
+/** Pair key for one expected character and what was typed instead. */
+function substitutionKey(expected: string, actual: string): string {
+  return `${expected}\u0000${actual}`;
 }
 
 function derive(

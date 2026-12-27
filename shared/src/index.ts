@@ -18,6 +18,7 @@ export {
   backspace,
   createTypingState,
   topMissedCharacters,
+  topMissedSubstitutions,
   typeCharacter,
   typeText,
 } from "./typing.js";
@@ -25,6 +26,7 @@ export type {
   CharacterCorrectness,
   CharacterMiss,
   MissedCharacter,
+  MissedSubstitution,
   TypedCharacter,
   TypingState,
 } from "./typing.js";
