@@ -53,9 +53,12 @@ import {
 } from "./remembered-language.js";
 import {
   commitPersonalBest,
+  loadPersonalBests,
+  PersonalBestBreakdown,
   PersonalBestLine,
   PersonalBestNote,
   type PersonalBestOutcome,
+  type PersonalBests,
   type PersonalBestStore,
 } from "./personal-bests.js";
 import {
@@ -95,6 +98,14 @@ function readRecentRuns(): readonly RecentRun[] {
     return loadRecentRuns(window.localStorage);
   } catch {
     return [];
+  }
+}
+
+function readPersonalBests(): PersonalBests {
+  try {
+    return loadPersonalBests(window.localStorage);
+  } catch {
+    return {};
   }
 }
 
@@ -201,6 +212,7 @@ export function App() {
     { readonly finishId: string; readonly outcome: PersonalBestOutcome } | undefined
   >(undefined);
   const [recentRuns, setRecentRuns] = useState<readonly RecentRun[]>(readRecentRuns);
+  const [personalBests, setPersonalBests] = useState<PersonalBests>(readPersonalBests);
   const [recentScope, setRecentScope] = useState<RecentRunScope>("all");
   const [recentClearPrompt, setRecentClearPrompt] = useState<RecentClearPrompt>("idle");
   const bestDecisions = useRef(new Map<string, PersonalBestOutcome>());
@@ -475,6 +487,7 @@ export function App() {
       }
       return { finishId, outcome };
     });
+    setPersonalBests((current) => (current === outcome.bests ? current : outcome.bests));
   }, [finishId, snippet.language, stats.wpm]);
 
   useEffect(() => {
@@ -861,6 +874,7 @@ export function App() {
           {SINGLE_PLAYER_SHORTCUT_HINT}
         </p>
       )}
+      {joined ? null : <PersonalBestBreakdown bests={personalBests} />}
       {joined ? null : (
         <RecentRuns
           runs={recentRuns}

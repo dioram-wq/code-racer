@@ -8,6 +8,10 @@
  * off. The value is one JSON object in local storage, keyed by catalog
  * language. An empty or unreadable value is no bests yet. This module does
  * not read the clock, and a room race is not recorded here.
+ *
+ * The single-player screen also lists every catalog language, in catalog
+ * order, with that language's stored best or `none` when nothing is saved.
+ * A room race hides that list.
  */
 
 import { LANGUAGES, type Language } from "@code-racer/shared";
@@ -26,6 +30,13 @@ export interface PersonalBestStore {
 
 /** Rounded words per minute already saved for a language. Absent means none. */
 export type PersonalBests = Readonly<Partial<Record<Language, number>>>;
+
+/** One catalog language on the single-player bests list. */
+export interface PersonalBestRow {
+  readonly language: Language;
+  /** Rounded words per minute. Absent when that language has no stored best. */
+  readonly wpm: number | undefined;
+}
 
 /** What the result line should say for one single-player finish. */
 export interface PersonalBestOutcome {
@@ -192,6 +203,26 @@ export function commitPersonalBest(
 }
 
 /**
+ * Every catalog language, in catalog order, with the stored best or none.
+ *
+ * A language missing from `bests` is a row with no words-per-minute figure.
+ * The input is left as it was.
+ */
+export function personalBestRows(bests: PersonalBests): readonly PersonalBestRow[] {
+  return LANGUAGES.map((language) => ({ language, wpm: bests[language] }));
+}
+
+/**
+ * `typescript · 52 wpm`, or `python · none` when that language has no best.
+ */
+export function formatPersonalBestRow(row: PersonalBestRow): string {
+  if (row.wpm === undefined) {
+    return `${row.language} · none`;
+  }
+  return `${row.language} · ${row.wpm} wpm`;
+}
+
+/**
  * The line under a finished single-player result.
  *
  * Renders nothing when this finish has no outcome, including a room race.
@@ -208,6 +239,39 @@ export function PersonalBestLine({
     <p className="best" data-new-best={outcome.isNewBest ? "true" : "false"} aria-live="polite">
       {formatPersonalBest(outcome)}
     </p>
+  );
+}
+
+/**
+ * The single-player list of best words per minute for each language.
+ *
+ * Every catalog language is a row. A language with no stored best says
+ * none. A room race does not render this list.
+ */
+export function PersonalBestBreakdown({
+  bests,
+}: {
+  readonly bests: PersonalBests;
+}) {
+  return (
+    <section className="bests" aria-label="Personal bests">
+      <p className="bests-label">bests</p>
+      <ol className="bests-list">
+        {personalBestRows(bests).map((row) => (
+          <li
+            key={row.language}
+            className="bests-row"
+            data-language={row.language}
+            data-empty={row.wpm === undefined ? "true" : "false"}
+          >
+            <span className="bests-mark" aria-hidden="true">
+              {"> "}
+            </span>
+            {formatPersonalBestRow(row)}
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
