@@ -5,11 +5,14 @@ import {
   commitPersonalBest,
   formatPersonalBest,
   formatPersonalBestNote,
+  formatPersonalBestRow,
   loadPersonalBests,
   parsePersonalBests,
   PERSONAL_BESTS_KEY,
+  PersonalBestBreakdown,
   PersonalBestLine,
   PersonalBestNote,
+  personalBestRows,
   recordPersonalBest,
   serializePersonalBests,
   type PersonalBestOutcome,
@@ -256,6 +259,81 @@ describe("PersonalBestLine", () => {
     expect(keptHtml).toContain('data-new-best="false"');
     expect(keptHtml).toContain("best · typescript · 52 wpm");
     expect(keptHtml).not.toContain("new best");
+  });
+});
+
+describe("personalBestRows", () => {
+  it("lists every catalog language in catalog order", () => {
+    expect(personalBestRows({})).toEqual([
+      { language: "javascript", wpm: undefined },
+      { language: "typescript", wpm: undefined },
+      { language: "python", wpm: undefined },
+      { language: "go", wpm: undefined },
+      { language: "rust", wpm: undefined },
+    ]);
+  });
+
+  it("keeps a stored best, including zero, and leaves the other languages empty", () => {
+    const bests = { typescript: 52, rust: 0 };
+
+    expect(personalBestRows(bests)).toEqual([
+      { language: "javascript", wpm: undefined },
+      { language: "typescript", wpm: 52 },
+      { language: "python", wpm: undefined },
+      { language: "go", wpm: undefined },
+      { language: "rust", wpm: 0 },
+    ]);
+    expect(bests).toEqual({ typescript: 52, rust: 0 });
+  });
+});
+
+describe("formatPersonalBestRow", () => {
+  it("prints the language and the stored words per minute", () => {
+    expect(formatPersonalBestRow({ language: "typescript", wpm: 52 })).toBe(
+      "typescript · 52 wpm",
+    );
+    expect(formatPersonalBestRow({ language: "javascript", wpm: 0 })).toBe(
+      "javascript · 0 wpm",
+    );
+  });
+
+  it("says none when that language has no stored best", () => {
+    expect(formatPersonalBestRow({ language: "python", wpm: undefined })).toBe("python · none");
+  });
+});
+
+describe("PersonalBestBreakdown", () => {
+  it("lists every language as none when nothing is stored", () => {
+    const html = render(createElement(PersonalBestBreakdown, { bests: {} }));
+
+    expect(html).toContain('aria-label="Personal bests"');
+    expect(html).toContain("bests");
+    expect(html).toContain("javascript · none");
+    expect(html).toContain("typescript · none");
+    expect(html).toContain("python · none");
+    expect(html).toContain("go · none");
+    expect(html).toContain("rust · none");
+    expect(html).toContain('data-empty="true"');
+    expect(html).not.toContain("wpm");
+  });
+
+  it("shows a stored best and leaves the other languages as none", () => {
+    const html = render(
+      createElement(PersonalBestBreakdown, { bests: { typescript: 52, go: 20 } }),
+    );
+    const typescriptAt = html.indexOf("typescript · 52 wpm");
+    const goAt = html.indexOf("go · 20 wpm");
+    const javascriptAt = html.indexOf("javascript · none");
+    const pythonAt = html.indexOf("python · none");
+
+    expect(javascriptAt).toBeGreaterThan(-1);
+    expect(typescriptAt).toBeGreaterThan(javascriptAt);
+    expect(pythonAt).toBeGreaterThan(typescriptAt);
+    expect(goAt).toBeGreaterThan(pythonAt);
+    expect(html).toContain("rust · none");
+    expect(html).toContain('data-language="typescript"');
+    expect(html).toContain('data-empty="false"');
+    expect(html).toContain('data-language="python"');
   });
 });
 
