@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { sparklineFromWpm } from "./race-wpm-timeline.js";
 import {
   appendRecentRun,
   clearRecentRuns,
@@ -10,12 +11,15 @@ import {
   formatRecentRunEmpty,
   formatRecentRunSummary,
   formatRecentRunTimestamp,
+  formatRecentRunTrend,
+  formatRecentRunTrendLabel,
   loadRecentRuns,
   parseRecentRuns,
   RECENT_RUNS_KEY,
   RECENT_RUNS_LIMIT,
   RecentRuns,
   recentRunFromFinish,
+  recentRunWpmSparkline,
   serializeRecentRuns,
   singlePlayerFinishId,
   summarizeRecentRuns,
@@ -577,6 +581,42 @@ describe("formatRecentRunEmpty", () => {
   });
 });
 
+describe("recentRunWpmSparkline", () => {
+  it("is empty when there are no finishes", () => {
+    expect(recentRunWpmSparkline([])).toBe("");
+    expect(formatRecentRunTrend([])).toBe("");
+    expect(formatRecentRunTrendLabel([])).toBe("");
+  });
+
+  it("draws one cell per finish, oldest first, scaled to the peak", () => {
+    const older = summaryRun("older", 10, 90);
+    const newer = summaryRun("newer", 30, 100);
+    const sparkline = recentRunWpmSparkline([older, newer]);
+
+    expect(sparkline).toBe(sparklineFromWpm([10, 30]));
+    expect(sparkline).toBe("▃█");
+    expect(sparkline).toHaveLength(2);
+    expect(formatRecentRunTrend([older, newer])).toBe(`trend · ${sparkline}`);
+    expect(formatRecentRunTrendLabel([older, newer])).toBe("trend · 10 wpm · 30 wpm");
+  });
+
+  it("keeps a single finish as one highest bar when that finish is the peak", () => {
+    const run = summaryRun("one", 48, 96);
+
+    expect(recentRunWpmSparkline([run])).toBe("█");
+    expect(formatRecentRunTrend([run])).toBe("trend · █");
+    expect(formatRecentRunTrendLabel([run])).toBe("trend · 48 wpm");
+  });
+
+  it("draws the lowest bar for a finish at zero words per minute", () => {
+    const slow = summaryRun("slow", 0, 80);
+    const fast = summaryRun("fast", 40, 100);
+
+    expect(recentRunWpmSparkline([slow, fast])).toBe("▁█");
+    expect(recentRunWpmSparkline([slow])).toBe("▁");
+  });
+});
+
 describe("formatRecentRun", () => {
   it("prints the language, words per minute, accuracy, and UTC time", () => {
     const timestamp = Date.UTC(2026, 11, 5, 2, 47);
@@ -601,6 +641,7 @@ describe("RecentRuns", () => {
     expect(html).toContain("recent");
     expect(html).toContain("none yet");
     expect(html).not.toContain("recent-summary");
+    expect(html).not.toContain("recent-trend");
     expect(html).not.toContain("wpm");
   });
 
@@ -627,6 +668,25 @@ describe("RecentRuns", () => {
     expect(summaryAt).toBeGreaterThan(-1);
     expect(listAt).toBeGreaterThan(summaryAt);
     expect(html.indexOf(formatRecentRun(newer))).toBeGreaterThan(summaryAt);
+  });
+
+  it("shows the words-per-minute sparkline under the summary, oldest first", () => {
+    const older = summaryRun("older", 10, 90);
+    const newer = summaryRun("newer", 30, 100);
+    const html = render(createElement(RecentRuns, { runs: [older, newer] }));
+    const summaryAt = html.indexOf("avg 20 wpm · avg 95% · best 30 wpm");
+    const trendAt = html.indexOf("recent-trend");
+    const listAt = html.indexOf("recent-list");
+    const sparkline = recentRunWpmSparkline([older, newer]);
+
+    expect(html).toContain('class="recent-trend"');
+    expect(html).toContain('class="recent-trend-spark"');
+    expect(html).toContain(`aria-label="${formatRecentRunTrendLabel([older, newer])}"`);
+    expect(html).toContain(sparkline);
+    expect(html).toContain("trend · ");
+    expect(sparkline).toBe("▃█");
+    expect(trendAt).toBeGreaterThan(summaryAt);
+    expect(listAt).toBeGreaterThan(trendAt);
   });
 
   it("hides clear when the list is empty", () => {
@@ -694,6 +754,7 @@ describe("RecentRuns", () => {
     expect(html).not.toContain("Recent run filter");
     expect(html).not.toContain("recent-scope");
     expect(html).not.toContain("recent-summary");
+    expect(html).not.toContain("recent-trend");
     expect(html).not.toContain(">all</button>");
   });
 
@@ -715,6 +776,8 @@ describe("RecentRuns", () => {
     expect(html).toContain('aria-checked="true">all</button>');
     expect(html).toContain('aria-checked="false">typescript</button>');
     expect(html).toContain("avg 47 wpm · avg 90% · best 80 wpm");
+    expect(html).toContain(recentRunWpmSparkline([older, python, newer]));
+    expect(html).toContain(`aria-label="${formatRecentRunTrendLabel([older, python, newer])}"`);
     expect(newerAt).toBeGreaterThan(-1);
     expect(pythonAt).toBeGreaterThan(newerAt);
     expect(olderAt).toBeGreaterThan(pythonAt);
@@ -739,6 +802,9 @@ describe("RecentRuns", () => {
     expect(html).toContain('aria-checked="true">typescript</button>');
     expect(html).not.toContain("avg 47 wpm");
     expect(html).not.toContain(formatRecentRun(python));
+    expect(html).toContain(recentRunWpmSparkline([older, newer]));
+    expect(html).toContain(`aria-label="${formatRecentRunTrendLabel([older, newer])}"`);
+    expect(html).not.toContain(recentRunWpmSparkline([older, python, newer]));
     expect(summaryAt).toBeGreaterThan(-1);
     expect(newerAt).toBeGreaterThan(summaryAt);
     expect(olderAt).toBeGreaterThan(newerAt);
@@ -757,6 +823,7 @@ describe("RecentRuns", () => {
     expect(html).toContain("none in rust");
     expect(html).not.toContain("none yet");
     expect(html).not.toContain("recent-summary");
+    expect(html).not.toContain("recent-trend");
     expect(html).not.toContain(formatRecentRun(python));
     expect(html).toContain('aria-checked="true">rust</button>');
     expect(html).toContain(">clear</button>");
