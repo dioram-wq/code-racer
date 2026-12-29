@@ -8,14 +8,17 @@
  * When runs are stored, the screen shows their average words per minute,
  * average accuracy, and best words per minute, and a clear command. The
  * same line can limit those rows and that summary to the passage language.
- * All finishes stay selected until that language is chosen. Clear asks
- * first, then drops every stored finish. Personal bests live under a
- * different key and stay. An empty list hides the command and the language
- * switch. This module does not read the race clock.
+ * All finishes stay selected until that language is chosen. When those
+ * rows are on screen, a one-line sparkline of block characters shows the
+ * words per minute of those finishes, oldest first. Clear asks first, then
+ * drops every stored finish. Personal bests live under a different key and
+ * stay. An empty list hides the command, the language switch, and the
+ * sparkline. This module does not read the race clock.
  */
 
 import { isLanguage, type Language } from "@code-racer/shared";
 import type { MouseEvent } from "react";
+import { sparklineFromWpm } from "./race-wpm-timeline.js";
 
 /**
  * Storage key. The suffix is the shape: a list of finishes. A later shape
@@ -292,6 +295,45 @@ export function formatRecentRunSummary(summary: RecentRunSummary): string {
 }
 
 /**
+ * Sparkline of the stored words per minute, oldest finish first.
+ *
+ * One cell per finish. The scale runs from zero to the highest words per
+ * minute in `runs`. An empty list is an empty string. `runs` is left
+ * unchanged.
+ */
+export function recentRunWpmSparkline(runs: readonly RecentRun[]): string {
+  return sparklineFromWpm(runs.map((run) => run.wpm));
+}
+
+/**
+ * `trend · ▁▃▅▇█`, or an empty string when there are no finishes.
+ *
+ * The sparkline is the same oldest-first line as
+ * {@link recentRunWpmSparkline}.
+ */
+export function formatRecentRunTrend(runs: readonly RecentRun[]): string {
+  const sparkline = recentRunWpmSparkline(runs);
+  if (sparkline === "") {
+    return "";
+  }
+  return `trend · ${sparkline}`;
+}
+
+/**
+ * Screen-reader text for that sparkline.
+ *
+ * Block characters are a poor reading of the figures, so the label names
+ * each finish's words per minute, oldest first. An empty list is an empty
+ * string.
+ */
+export function formatRecentRunTrendLabel(runs: readonly RecentRun[]): string {
+  if (runs.length === 0) {
+    return "";
+  }
+  return `trend · ${runs.map((run) => `${run.wpm} wpm`).join(" · ")}`;
+}
+
+/**
  * `typescript · 48 wpm · 96% · 12-05 02:47z`.
  *
  * The time is UTC, month, day, hour, and minute.
@@ -351,14 +393,15 @@ export function formatRecentRunEmpty(language?: Language): string {
 /**
  * The recent-run list on the single-player screen.
  *
- * Newest finish first. An empty list says none yet, shows no summary, and
- * offers no clear command and no language switch. Otherwise the averages
- * and the best sit above the rows, and clear sits on the recent line.
- * `language` names the passage. Scope "all" uses every stored finish.
- * "language" uses finishes in that language, and the summary is those
- * rows. A language with no finish says none in that language, and the
- * switch stays. Confirming clear replaces that command with the question
- * until yes or no. Clear still drops every stored finish.
+ * Newest finish first. An empty list says none yet, shows no summary, no
+ * sparkline, and offers no clear command and no language switch. Otherwise
+ * the averages and the best sit above the rows, the sparkline sits under
+ * that summary, and clear sits on the recent line. `language` names the
+ * passage. Scope "all" uses every stored finish. "language" uses finishes
+ * in that language, and the summary and the sparkline are those rows. A
+ * language with no finish says none in that language, and the switch
+ * stays. Confirming clear replaces that command with the question until
+ * yes or no. Clear still drops every stored finish.
  */
 export function RecentRuns({
   runs,
@@ -411,6 +454,7 @@ export function RecentRuns({
       ) : (
         <>
           <p className="recent-summary">{formatRecentRunSummary(summary)}</p>
+          <RecentRunTrend runs={shown} />
           <ol className="recent-list">
             {newestFirst.map((run) => (
               <li key={run.id} className="recent-run">
@@ -528,6 +572,27 @@ function RecentClear({
         clear
       </button>
     </div>
+  );
+}
+
+/**
+ * The words-per-minute sparkline for the finishes on screen.
+ *
+ * Oldest finish first. The visible line is the block characters. The
+ * accessible name lists those words-per-minute figures, because the blocks
+ * are a poor reading of the numbers. An empty list renders nothing.
+ */
+function RecentRunTrend({ runs }: { readonly runs: readonly RecentRun[] }) {
+  const sparkline = recentRunWpmSparkline(runs);
+  if (sparkline === "") {
+    return null;
+  }
+  return (
+    <p className="recent-trend" aria-label={formatRecentRunTrendLabel(runs)}>
+      <span aria-hidden="true">
+        trend · <span className="recent-trend-spark">{sparkline}</span>
+      </span>
+    </p>
   );
 }
 

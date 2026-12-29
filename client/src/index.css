@@ -710,6 +710,15 @@ body {
   color: var(--text);
 }
 
+.recent-trend {
+  margin: 0.35rem 0 0;
+  color: var(--text);
+}
+
+.recent-trend-spark {
+  color: var(--green);
+}
+
 .recent-list {
   list-style: none;
   margin: 0.35rem 0 0;
