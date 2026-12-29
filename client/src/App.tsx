@@ -52,11 +52,13 @@ import {
   saveRememberedLanguage,
 } from "./remembered-language.js";
 import {
+  clearPersonalBests,
   commitPersonalBest,
   loadPersonalBests,
   PersonalBestBreakdown,
   PersonalBestLine,
   PersonalBestNote,
+  type PersonalBestClearPrompt,
   type PersonalBestOutcome,
   type PersonalBests,
   type PersonalBestStore,
@@ -215,6 +217,7 @@ export function App() {
   const [personalBests, setPersonalBests] = useState<PersonalBests>(readPersonalBests);
   const [recentScope, setRecentScope] = useState<RecentRunScope>("all");
   const [recentClearPrompt, setRecentClearPrompt] = useState<RecentClearPrompt>("idle");
+  const [bestsClearPrompt, setBestsClearPrompt] = useState<PersonalBestClearPrompt>("idle");
   const bestDecisions = useRef(new Map<string, PersonalBestOutcome>());
   const recentRunMemory = useRef(new Map<string, readonly RecentRun[]>());
   const joinedRoomRef = useRef<string | undefined>(undefined);
@@ -516,6 +519,31 @@ export function App() {
     }
     setRecentRuns((current) => (current === runs ? current : runs));
   }, [finishId, snippet.language, stats.wpm, stats.accuracy]);
+
+  function askClearPersonalBests() {
+    setBestsClearPrompt("confirm");
+  }
+
+  function cancelClearPersonalBests() {
+    setBestsClearPrompt("idle");
+  }
+
+  function confirmClearPersonalBests() {
+    let store: PersonalBestStore;
+    try {
+      store = window.localStorage;
+    } catch {
+      return;
+    }
+    let cleared: PersonalBests;
+    try {
+      cleared = clearPersonalBests(store, bestDecisions.current);
+    } catch {
+      return;
+    }
+    setPersonalBests(cleared);
+    setBestsClearPrompt("idle");
+  }
 
   function askClearRecentRuns() {
     setRecentClearPrompt("confirm");
@@ -874,7 +902,15 @@ export function App() {
           {SINGLE_PLAYER_SHORTCUT_HINT}
         </p>
       )}
-      {joined ? null : <PersonalBestBreakdown bests={personalBests} />}
+      {joined ? null : (
+        <PersonalBestBreakdown
+          bests={personalBests}
+          clearPrompt={bestsClearPrompt}
+          onAskClear={askClearPersonalBests}
+          onConfirmClear={confirmClearPersonalBests}
+          onCancelClear={cancelClearPersonalBests}
+        />
+      )}
       {joined ? null : (
         <RecentRuns
           runs={recentRuns}

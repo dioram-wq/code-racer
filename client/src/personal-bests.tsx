@@ -11,10 +11,14 @@
  *
  * The single-player screen also lists every catalog language, in catalog
  * order, with that language's stored best or `none` when nothing is saved.
- * A room race hides that list.
+ * A room race hides that list. When at least one best is stored, that list
+ * offers a clear command. Clear asks first, then drops every stored best.
+ * Recent runs live under a different key and stay. An empty list hides the
+ * command.
  */
 
 import { LANGUAGES, type Language } from "@code-racer/shared";
+import type { MouseEvent } from "react";
 
 /**
  * Storage key. The suffix is the shape: language names to non-negative
@@ -170,6 +174,42 @@ export function savePersonalBests(store: PersonalBestStore, bests: PersonalBests
 }
 
 /**
+ * `idle` shows the clear command. `confirm` asks before anything is dropped.
+ */
+export type PersonalBestClearPrompt = "idle" | "confirm";
+
+/** True when at least one catalog language has a stored best, including zero. */
+export function hasPersonalBests(bests: PersonalBests): boolean {
+  return LANGUAGES.some((language) => bests[language] !== undefined);
+}
+
+/**
+ * Drop every stored best.
+ *
+ * Writes an empty object under {@link PERSONAL_BESTS_KEY}. Recent runs are
+ * not this key, so they stay. Each finish id already in `memory` keeps its
+ * result-line decision, and that decision's bests become empty, so
+ * committing one of those finishes again does not write the cleared figures
+ * back. A write that throws leaves `memory` as it was. `memory` is updated
+ * in place. The returned bests are empty.
+ */
+export function clearPersonalBests(
+  store: PersonalBestStore,
+  memory: Map<string, PersonalBestOutcome>,
+): PersonalBests {
+  const empty: PersonalBests = {};
+  savePersonalBests(store, empty);
+  for (const id of [...memory.keys()]) {
+    const outcome = memory.get(id);
+    if (outcome === undefined) {
+      continue;
+    }
+    memory.set(id, { ...outcome, bests: empty });
+  }
+  return empty;
+}
+
+/**
  * Save a faster finish and remember the decision for `finishId`.
  *
  * The same id returns the first decision, so a second call after the write
@@ -246,16 +286,38 @@ export function PersonalBestLine({
  * The single-player list of best words per minute for each language.
  *
  * Every catalog language is a row. A language with no stored best says
- * none. A room race does not render this list.
+ * none. When at least one best is stored, clear sits on the bests line.
+ * Confirming clear replaces that command with the question until yes or
+ * no. An empty list hides the command. A room race does not render this
+ * list.
  */
 export function PersonalBestBreakdown({
   bests,
+  clearPrompt = "idle",
+  onAskClear,
+  onConfirmClear,
+  onCancelClear,
 }: {
   readonly bests: PersonalBests;
+  readonly clearPrompt?: PersonalBestClearPrompt;
+  readonly onAskClear?: () => void;
+  readonly onConfirmClear?: () => void;
+  readonly onCancelClear?: () => void;
 }) {
+  const stored = hasPersonalBests(bests);
   return (
     <section className="bests" aria-label="Personal bests">
-      <p className="bests-label">bests</p>
+      <div className="bests-head">
+        <p className="bests-label">bests</p>
+        {stored ? (
+          <PersonalBestClear
+            prompt={clearPrompt}
+            onAskClear={onAskClear}
+            onConfirmClear={onConfirmClear}
+            onCancelClear={onCancelClear}
+          />
+        ) : null}
+      </div>
       <ol className="bests-list">
         {personalBestRows(bests).map((row) => (
           <li
@@ -273,6 +335,68 @@ export function PersonalBestBreakdown({
       </ol>
     </section>
   );
+}
+
+/**
+ * `clear`, or `clear bests?` with yes and no.
+ *
+ * Yes is the step that drops the stored bests. No leaves them. A click
+ * does not take focus, so the passage keeps the keyboard.
+ */
+function PersonalBestClear({
+  prompt,
+  onAskClear,
+  onConfirmClear,
+  onCancelClear,
+}: {
+  readonly prompt: PersonalBestClearPrompt;
+  readonly onAskClear: (() => void) | undefined;
+  readonly onConfirmClear: (() => void) | undefined;
+  readonly onCancelClear: (() => void) | undefined;
+}) {
+  if (prompt === "confirm") {
+    return (
+      <div className="bests-clear" role="group" aria-label="Clear personal bests?">
+        <span className="bests-clear-prompt">clear bests?</span>
+        <button
+          type="button"
+          className="bests-clear-button"
+          data-confirm="true"
+          aria-label="Clear personal bests"
+          onMouseDown={keepScreenFocus}
+          onClick={onConfirmClear}
+        >
+          yes
+        </button>
+        <button
+          type="button"
+          className="bests-clear-button"
+          aria-label="Keep personal bests"
+          onMouseDown={keepScreenFocus}
+          onClick={onCancelClear}
+        >
+          no
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="bests-clear">
+      <button
+        type="button"
+        className="bests-clear-button"
+        aria-label="Clear personal bests"
+        onMouseDown={keepScreenFocus}
+        onClick={onAskClear}
+      >
+        clear
+      </button>
+    </div>
+  );
+}
+
+function keepScreenFocus(event: MouseEvent<HTMLButtonElement>) {
+  event.preventDefault();
 }
 
 /**

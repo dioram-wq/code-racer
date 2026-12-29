@@ -383,9 +383,57 @@ body {
   margin: 1.25rem 0 0;
 }
 
+.bests-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+}
+
 .bests-label {
   margin: 0;
   color: var(--dim);
+}
+
+.bests-clear {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.55rem;
+}
+
+.bests-clear-prompt {
+  color: var(--dim);
+}
+
+.bests-clear-button {
+  padding: 0.05rem 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  cursor: pointer;
+}
+
+.bests-clear-button:hover {
+  color: var(--text);
+}
+
+.bests-clear-button:focus-visible {
+  outline: 1px solid var(--amber);
+  outline-offset: 3px;
+}
+
+.bests-clear-button[data-confirm="true"] {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.bests-clear-button[data-confirm="true"]:hover {
+  background: var(--amber);
+  color: var(--bg);
 }
 
 .bests-list {
