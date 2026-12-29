@@ -2,10 +2,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
+  clearPersonalBests,
   commitPersonalBest,
   formatPersonalBest,
   formatPersonalBestNote,
   formatPersonalBestRow,
+  hasPersonalBests,
   loadPersonalBests,
   parsePersonalBests,
   PERSONAL_BESTS_KEY,
@@ -302,6 +304,125 @@ describe("formatPersonalBestRow", () => {
   });
 });
 
+describe("hasPersonalBests", () => {
+  it("is false when nothing is stored", () => {
+    expect(hasPersonalBests({})).toBe(false);
+  });
+
+  it("is true when a language has a stored best, including zero", () => {
+    expect(hasPersonalBests({ typescript: 52 })).toBe(true);
+    expect(hasPersonalBests({ rust: 0 })).toBe(true);
+  });
+});
+
+describe("clearPersonalBests", () => {
+  it("replaces the stored bests with an empty object", () => {
+    const store = memoryStore('{"typescript":52,"go":20}');
+    const kept: PersonalBestOutcome = {
+      language: "typescript",
+      wpm: 52,
+      isNewBest: true,
+      bests: { typescript: 52, go: 20 },
+    };
+    const memory = new Map<string, PersonalBestOutcome>([["ts:1", kept]]);
+
+    expect(clearPersonalBests(store, memory)).toEqual({});
+    expect(store.value()).toBe("{}");
+    expect(loadPersonalBests(store)).toEqual({});
+    expect(memory.get("ts:1")).toMatchObject({
+      language: "typescript",
+      wpm: 52,
+      isNewBest: true,
+      bests: {},
+    });
+  });
+
+  it("writes an empty object when nothing was stored", () => {
+    const store = memoryStore(null);
+
+    expect(clearPersonalBests(store, new Map())).toEqual({});
+    expect(store.value()).toBe("{}");
+    expect(loadPersonalBests(store)).toEqual({});
+  });
+
+  it("does not write any key except the personal-best list", () => {
+    const otherKey = "code-racer.recent-runs.v1";
+    const values = new Map<string, string>([
+      [PERSONAL_BESTS_KEY, '{"python":36}'],
+      [otherKey, '[{"id":"py:1"}]'],
+    ]);
+    const written: string[] = [];
+    const store: PersonalBestStore = {
+      getItem(key) {
+        return values.get(key) ?? null;
+      },
+      setItem(key, value) {
+        written.push(key);
+        values.set(key, value);
+      },
+    };
+
+    clearPersonalBests(store, new Map());
+
+    expect(written).toEqual([PERSONAL_BESTS_KEY]);
+    expect(values.get(otherKey)).toBe('[{"id":"py:1"}]');
+    expect(values.get(PERSONAL_BESTS_KEY)).toBe("{}");
+  });
+
+  it("does not write a finish that was cleared", () => {
+    const store = memoryStore(null);
+    const memory = new Map<string, PersonalBestOutcome>();
+
+    expect(commitPersonalBest(store, "typescript", 48, "ts-clamp:10", memory)).toMatchObject({
+      wpm: 48,
+      isNewBest: true,
+    });
+    expect(clearPersonalBests(store, memory)).toEqual({});
+    expect(commitPersonalBest(store, "typescript", 48, "ts-clamp:10", memory)).toMatchObject({
+      wpm: 48,
+      isNewBest: true,
+      bests: {},
+    });
+    expect(loadPersonalBests(store)).toEqual({});
+    expect(store.value()).toBe("{}");
+  });
+
+  it("stores a later finish after a clear", () => {
+    const store = memoryStore('{"typescript":40}');
+    const memory = new Map<string, PersonalBestOutcome>();
+    commitPersonalBest(store, "typescript", 40, "ts:1", memory);
+
+    clearPersonalBests(store, memory);
+    const later = commitPersonalBest(store, "go", 22.4, "go:2", memory);
+
+    expect(later).toMatchObject({ language: "go", wpm: 22, isNewBest: true, bests: { go: 22 } });
+    expect(loadPersonalBests(store)).toEqual({ go: 22 });
+    expect(memory.get("ts:1")?.bests).toEqual({});
+  });
+
+  it("leaves remembered bests in place when the write throws", () => {
+    const kept: PersonalBestOutcome = {
+      language: "go",
+      wpm: 20,
+      isNewBest: false,
+      bests: { go: 20 },
+    };
+    const memory = new Map<string, PersonalBestOutcome>([["go:1", kept]]);
+    const store: PersonalBestStore = {
+      getItem() {
+        return '{"go":20}';
+      },
+      setItem() {
+        throw new Error("full");
+      },
+    };
+
+    expect(() => clearPersonalBests(store, memory)).toThrow(/full/);
+    expect(memory.get("go:1")).toBe(kept);
+    expect(loadPersonalBests(store)).toEqual({ go: 20 });
+  });
+});
+
 describe("PersonalBestBreakdown", () => {
   it("lists every language as none when nothing is stored", () => {
     const html = render(createElement(PersonalBestBreakdown, { bests: {} }));
@@ -334,6 +455,60 @@ describe("PersonalBestBreakdown", () => {
     expect(html).toContain('data-language="typescript"');
     expect(html).toContain('data-empty="false"');
     expect(html).toContain('data-language="python"');
+  });
+
+  it("hides clear when nothing is stored", () => {
+    const html = render(createElement(PersonalBestBreakdown, { bests: {}, clearPrompt: "confirm" }));
+
+    expect(html).toContain("javascript · none");
+    expect(html).not.toContain("clear");
+    expect(html).not.toContain("bests-clear");
+    expect(html).not.toContain(">yes</button>");
+    expect(html).not.toContain(">no</button>");
+  });
+
+  it("offers clear beside the bests label when a best is stored", () => {
+    const html = render(
+      createElement(PersonalBestBreakdown, {
+        bests: { typescript: 52 },
+        onAskClear() {
+          return undefined;
+        },
+      }),
+    );
+    const clearAt = html.indexOf("bests-clear");
+    const listAt = html.indexOf("bests-list");
+
+    expect(html).toContain(">clear</button>");
+    expect(html).toContain('aria-label="Clear personal bests"');
+    expect(html).not.toContain("clear bests?");
+    expect(html).not.toContain(">yes</button>");
+    expect(clearAt).toBeGreaterThan(-1);
+    expect(listAt).toBeGreaterThan(clearAt);
+  });
+
+  it("asks before clearing and keeps the rows on screen", () => {
+    const html = render(
+      createElement(PersonalBestBreakdown, {
+        bests: { go: 20 },
+        clearPrompt: "confirm",
+        onConfirmClear() {
+          return undefined;
+        },
+        onCancelClear() {
+          return undefined;
+        },
+      }),
+    );
+
+    expect(html).toContain("clear bests?");
+    expect(html).toContain('aria-label="Clear personal bests?"');
+    expect(html).toContain(">yes</button>");
+    expect(html).toContain(">no</button>");
+    expect(html).toContain('aria-label="Keep personal bests"');
+    expect(html).not.toContain(">clear</button>");
+    expect(html).toContain("go · 20 wpm");
+    expect(html).toContain("python · none");
   });
 });
 
