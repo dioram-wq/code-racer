@@ -650,6 +650,51 @@ body {
   outline-offset: 3px;
 }
 
+.recent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+}
+
+.recent-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.55rem;
+}
+
+.recent-copy-button {
+  padding: 0.05rem 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  cursor: pointer;
+}
+
+.recent-copy-button:hover {
+  color: var(--text);
+}
+
+.recent-copy-button:focus-visible {
+  outline: 1px solid var(--amber);
+  outline-offset: 3px;
+}
+
+.recent-copy-status {
+  color: var(--dim);
+}
+
+.recent-copy-status[data-copy-status="copied"] {
+  color: var(--green);
+}
+
+.recent-copy-status[data-copy-status="could not copy"] {
+  color: var(--amber);
+}
+
 .recent-clear {
   display: flex;
   flex-wrap: wrap;

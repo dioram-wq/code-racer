@@ -66,6 +66,7 @@ import {
 import {
   clearRecentRuns,
   commitRecentRun,
+  filterRecentRuns,
   loadRecentRuns,
   RecentRuns,
   singlePlayerFinishId,
@@ -74,6 +75,14 @@ import {
   type RecentRunScope,
   type RecentRunStore,
 } from "./recent-runs.js";
+import {
+  copyRecentRuns,
+  recentRunsClipboard,
+  recentRunsCopyKey,
+  recentRunsCopyStatus,
+  recentRunsCopyVisible,
+  type RecentRunsCopyStatus,
+} from "./recent-runs-copy.js";
 import { MissedCharacters } from "./race-misses.js";
 import { formatPassageResult, isNextSnippetKey, openPassage } from "./race-passage.js";
 import {
@@ -206,6 +215,9 @@ export function App() {
   const [standingsCopy, setStandingsCopy] = useState<
     { readonly key: string; readonly text: RaceStandingsCopyStatus } | undefined
   >(undefined);
+  const [recentCopy, setRecentCopy] = useState<
+    { readonly key: string; readonly text: RecentRunsCopyStatus } | undefined
+  >(undefined);
   const [request, setRequest] = useState<RoomJoinRequest | undefined>(undefined);
   const [countdownSample, setCountdownSample] = useState(() => Date.now());
   const [roomClock, setRoomClock] = useState<RoomRaceClock | undefined>(undefined);
@@ -226,6 +238,8 @@ export function App() {
   const showResultCopyRef = useRef(false);
   const standingsKeyRef = useRef<string | undefined>(undefined);
   const showStandingsCopyRef = useRef(false);
+  const recentCopyKeyRef = useRef<string | undefined>(undefined);
+  const showRecentCopyRef = useRef(false);
   const connection = useRoomConnection(request);
   const { session } = race;
   const progress = useRaceProgress({
@@ -460,6 +474,25 @@ export function App() {
     );
   }, [showStandingsCopy, standingsKey]);
 
+  const shownRecentRuns = filterRecentRuns(recentRuns, recentScope, snippet.language);
+  const showRecentCopy = recentRunsCopyVisible(shownRecentRuns.length, joined);
+  const recentCopyKey = showRecentCopy
+    ? recentRunsCopyKey(shownRecentRuns, recentScope, snippet.language)
+    : undefined;
+  recentCopyKeyRef.current = recentCopyKey;
+  showRecentCopyRef.current = showRecentCopy;
+  const recentCopyStatus = recentRunsCopyStatus(recentCopy, showRecentCopy, recentCopyKey);
+
+  useEffect(() => {
+    if (!showRecentCopy) {
+      setRecentCopy(undefined);
+      return;
+    }
+    setRecentCopy((current) =>
+      current !== undefined && current.key === recentCopyKey ? current : undefined,
+    );
+  }, [showRecentCopy, recentCopyKey]);
+
   useEffect(() => {
     if (finishId === undefined) {
       return;
@@ -646,6 +679,23 @@ export function App() {
         return;
       }
       setResultCopy({ finishId: id, text });
+    });
+  }
+
+  function copyShownRecentRuns() {
+    const key = recentCopyKeyRef.current;
+    if (key === undefined || !showRecentCopy) {
+      return;
+    }
+    const language = recentScope === "language" ? snippet.language : undefined;
+    void copyRecentRuns(
+      { runs: shownRecentRuns, language },
+      recentRunsClipboard(navigator),
+    ).then((text) => {
+      if (recentCopyKeyRef.current !== key || !showRecentCopyRef.current) {
+        return;
+      }
+      setRecentCopy({ key, text });
     });
   }
 
@@ -917,6 +967,8 @@ export function App() {
           language={snippet.language}
           scope={recentScope}
           clearPrompt={recentClearPrompt}
+          copyStatus={recentCopyStatus}
+          onCopy={showRecentCopy ? copyShownRecentRuns : undefined}
           onAskClear={askClearRecentRuns}
           onConfirmClear={confirmClearRecentRuns}
           onCancelClear={cancelClearRecentRuns}

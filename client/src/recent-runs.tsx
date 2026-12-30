@@ -10,9 +10,10 @@
  * same line can limit those rows and that summary to the passage language.
  * All finishes stay selected until that language is chosen. When those
  * rows are on screen, a one-line sparkline of block characters shows the
- * words per minute of those finishes, oldest first. Clear asks first, then
- * drops every stored finish. Personal bests live under a different key and
- * stay. An empty list hides the command, the language switch, and the
+ * words per minute of those finishes, oldest first. Copy writes those
+ * shown finishes. Clear asks first, then drops every stored finish.
+ * Personal bests live under a different key and stay. An empty list hides
+ * the copy command, the clear command, the language switch, and the
  * sparkline. This module does not read the race clock.
  */
 
@@ -396,18 +397,21 @@ export function formatRecentRunEmpty(language?: Language): string {
  * Newest finish first. An empty list says none yet, shows no summary, no
  * sparkline, and offers no clear command and no language switch. Otherwise
  * the averages and the best sit above the rows, the sparkline sits under
- * that summary, and clear sits on the recent line. `language` names the
- * passage. Scope "all" uses every stored finish. "language" uses finishes
- * in that language, and the summary and the sparkline are those rows. A
- * language with no finish says none in that language, and the switch
- * stays. Confirming clear replaces that command with the question until
- * yes or no. Clear still drops every stored finish.
+ * that summary, and clear sits on the recent line. When `onCopy` is set
+ * and the shown list is not empty, that line also offers copy. `language`
+ * names the passage. Scope "all" uses every stored finish. "language" uses
+ * finishes in that language, and the summary and the sparkline are those
+ * rows. A language with no finish says none in that language, and the
+ * switch stays. Confirming clear replaces that command with the question
+ * until yes or no. Clear still drops every stored finish.
  */
 export function RecentRuns({
   runs,
   clearPrompt = "idle",
   scope = "all",
   language,
+  copyStatus,
+  onCopy,
   onAskClear,
   onConfirmClear,
   onCancelClear,
@@ -417,6 +421,8 @@ export function RecentRuns({
   readonly clearPrompt?: RecentClearPrompt;
   readonly scope?: RecentRunScope;
   readonly language?: Language;
+  readonly copyStatus?: string | undefined;
+  readonly onCopy?: (() => void) | undefined;
   readonly onAskClear?: () => void;
   readonly onConfirmClear?: () => void;
   readonly onCancelClear?: () => void;
@@ -429,6 +435,7 @@ export function RecentRuns({
     language !== undefined && scope === "language" && runs.length > 0 && shown.length === 0
       ? formatRecentRunEmpty(language)
       : formatRecentRunEmpty();
+  const showCopy = onCopy !== undefined && shown.length > 0;
   return (
     <section className="recent" aria-label="Recent runs">
       <div className="recent-head">
@@ -440,13 +447,18 @@ export function RecentRuns({
         ) : (
           <p className="recent-label">recent</p>
         )}
-        {runs.length > 0 ? (
-          <RecentClear
-            prompt={clearPrompt}
-            onAskClear={onAskClear}
-            onConfirmClear={onConfirmClear}
-            onCancelClear={onCancelClear}
-          />
+        {showCopy || runs.length > 0 ? (
+          <div className="recent-actions">
+            {showCopy ? <RecentCopy copyStatus={copyStatus} onCopy={onCopy} /> : null}
+            {runs.length > 0 ? (
+              <RecentClear
+                prompt={clearPrompt}
+                onAskClear={onAskClear}
+                onConfirmClear={onConfirmClear}
+                onCancelClear={onCancelClear}
+              />
+            ) : null}
+          </div>
         ) : null}
       </div>
       {summary === undefined ? (
@@ -513,6 +525,40 @@ function RecentScope({
       >
         {language}
       </button>
+    </div>
+  );
+}
+
+/**
+ * `copy`, and the status of the last write.
+ *
+ * A click does not take focus, so the passage keeps the keyboard. The
+ * status is copied when the write succeeds, and could not copy when it
+ * fails.
+ */
+function RecentCopy({
+  copyStatus,
+  onCopy,
+}: {
+  readonly copyStatus: string | undefined;
+  readonly onCopy: (() => void) | undefined;
+}) {
+  return (
+    <div className="recent-copy">
+      <button
+        type="button"
+        className="recent-copy-button"
+        aria-label="Copy recent runs"
+        onMouseDown={keepScreenFocus}
+        onClick={onCopy}
+      >
+        copy
+      </button>
+      {copyStatus !== undefined ? (
+        <span className="recent-copy-status" role="status" data-copy-status={copyStatus}>
+          {copyStatus}
+        </span>
+      ) : null}
     </div>
   );
 }
