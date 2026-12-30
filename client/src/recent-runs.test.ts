@@ -699,6 +699,84 @@ describe("RecentRuns", () => {
     expect(html).not.toContain(">no</button>");
   });
 
+  it("hides copy when the list is empty", () => {
+    const html = render(
+      createElement(RecentRuns, {
+        runs: [],
+        onCopy() {
+          return undefined;
+        },
+      }),
+    );
+
+    expect(html).toContain("none yet");
+    expect(html).not.toContain(">copy</button>");
+    expect(html).not.toContain("recent-copy");
+    expect(html).not.toContain('aria-label="Copy recent runs"');
+  });
+
+  it("offers copy beside clear when a shown run is stored", () => {
+    const html = render(
+      createElement(RecentRuns, {
+        runs: [summaryRun("one", 48, 96)],
+        onCopy() {
+          return undefined;
+        },
+        onAskClear() {
+          return undefined;
+        },
+      }),
+    );
+    const copyAt = html.indexOf("recent-copy");
+    const clearAt = html.indexOf("recent-clear");
+    const summaryAt = html.indexOf("recent-summary");
+
+    expect(html).toContain(">copy</button>");
+    expect(html).toContain('aria-label="Copy recent runs"');
+    expect(html).toContain(">clear</button>");
+    expect(copyAt).toBeGreaterThan(-1);
+    expect(clearAt).toBeGreaterThan(copyAt);
+    expect(summaryAt).toBeGreaterThan(clearAt);
+  });
+
+  it("shows the copy status after a write", () => {
+    const html = render(
+      createElement(RecentRuns, {
+        runs: [summaryRun("one", 48, 96)],
+        copyStatus: "copied",
+        onCopy() {
+          return undefined;
+        },
+      }),
+    );
+
+    expect(html).toContain('role="status"');
+    expect(html).toContain('data-copy-status="copied"');
+    expect(html).toContain("copied");
+  });
+
+  it("hides copy when the language filter matches nothing, and keeps clear", () => {
+    const python = scopedRun("py", "python", 80, 100, 1_700_000_060_000);
+    const html = render(
+      createElement(RecentRuns, {
+        runs: [python],
+        language: "rust",
+        scope: "language",
+        onCopy() {
+          return undefined;
+        },
+        onAskClear() {
+          return undefined;
+        },
+      }),
+    );
+
+    expect(html).toContain("none in rust");
+    expect(html).not.toContain(">copy</button>");
+    expect(html).not.toContain("recent-copy");
+    expect(html).toContain(">clear</button>");
+  });
+
   it("offers clear beside the summary when a run is stored", () => {
     const html = render(
       createElement(RecentRuns, {
