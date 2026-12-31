@@ -396,6 +396,51 @@ body {
   color: var(--dim);
 }
 
+.bests-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+}
+
+.bests-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.55rem;
+}
+
+.bests-copy-button {
+  padding: 0.05rem 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  cursor: pointer;
+}
+
+.bests-copy-button:hover {
+  color: var(--text);
+}
+
+.bests-copy-button:focus-visible {
+  outline: 1px solid var(--amber);
+  outline-offset: 3px;
+}
+
+.bests-copy-status {
+  color: var(--dim);
+}
+
+.bests-copy-status[data-copy-status="copied"] {
+  color: var(--green);
+}
+
+.bests-copy-status[data-copy-status="could not copy"] {
+  color: var(--amber);
+}
+
 .bests-clear {
   display: flex;
   flex-wrap: wrap;

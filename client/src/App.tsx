@@ -64,6 +64,14 @@ import {
   type PersonalBestStore,
 } from "./personal-bests.js";
 import {
+  copyPersonalBests,
+  personalBestsClipboard,
+  personalBestsCopyKey,
+  personalBestsCopyStatus,
+  personalBestsCopyVisible,
+  type PersonalBestsCopyStatus,
+} from "./personal-bests-copy.js";
+import {
   clearRecentRuns,
   commitRecentRun,
   filterRecentRuns,
@@ -218,6 +226,9 @@ export function App() {
   const [recentCopy, setRecentCopy] = useState<
     { readonly key: string; readonly text: RecentRunsCopyStatus } | undefined
   >(undefined);
+  const [bestsCopy, setBestsCopy] = useState<
+    { readonly key: string; readonly text: PersonalBestsCopyStatus } | undefined
+  >(undefined);
   const [request, setRequest] = useState<RoomJoinRequest | undefined>(undefined);
   const [countdownSample, setCountdownSample] = useState(() => Date.now());
   const [roomClock, setRoomClock] = useState<RoomRaceClock | undefined>(undefined);
@@ -240,6 +251,8 @@ export function App() {
   const showStandingsCopyRef = useRef(false);
   const recentCopyKeyRef = useRef<string | undefined>(undefined);
   const showRecentCopyRef = useRef(false);
+  const bestsCopyKeyRef = useRef<string | undefined>(undefined);
+  const showBestsCopyRef = useRef(false);
   const connection = useRoomConnection(request);
   const { session } = race;
   const progress = useRaceProgress({
@@ -474,6 +487,22 @@ export function App() {
     );
   }, [showStandingsCopy, standingsKey]);
 
+  const showBestsCopy = personalBestsCopyVisible(personalBests, joined);
+  const bestsCopyKey = showBestsCopy ? personalBestsCopyKey(personalBests) : undefined;
+  bestsCopyKeyRef.current = bestsCopyKey;
+  showBestsCopyRef.current = showBestsCopy;
+  const bestsCopyStatus = personalBestsCopyStatus(bestsCopy, showBestsCopy, bestsCopyKey);
+
+  useEffect(() => {
+    if (!showBestsCopy) {
+      setBestsCopy(undefined);
+      return;
+    }
+    setBestsCopy((current) =>
+      current !== undefined && current.key === bestsCopyKey ? current : undefined,
+    );
+  }, [showBestsCopy, bestsCopyKey]);
+
   const shownRecentRuns = filterRecentRuns(recentRuns, recentScope, snippet.language);
   const showRecentCopy = recentRunsCopyVisible(shownRecentRuns.length, joined);
   const recentCopyKey = showRecentCopy
@@ -576,6 +605,7 @@ export function App() {
     }
     setPersonalBests(cleared);
     setBestsClearPrompt("idle");
+    setBestsCopy(undefined);
   }
 
   function askClearRecentRuns() {
@@ -679,6 +709,19 @@ export function App() {
         return;
       }
       setResultCopy({ finishId: id, text });
+    });
+  }
+
+  function copyShownPersonalBests() {
+    const key = bestsCopyKeyRef.current;
+    if (key === undefined || !showBestsCopy) {
+      return;
+    }
+    void copyPersonalBests(personalBests, personalBestsClipboard(navigator)).then((text) => {
+      if (bestsCopyKeyRef.current !== key || !showBestsCopyRef.current) {
+        return;
+      }
+      setBestsCopy({ key, text });
     });
   }
 
@@ -956,6 +999,8 @@ export function App() {
         <PersonalBestBreakdown
           bests={personalBests}
           clearPrompt={bestsClearPrompt}
+          copyStatus={bestsCopyStatus}
+          onCopy={showBestsCopy ? copyShownPersonalBests : undefined}
           onAskClear={askClearPersonalBests}
           onConfirmClear={confirmClearPersonalBests}
           onCancelClear={cancelClearPersonalBests}

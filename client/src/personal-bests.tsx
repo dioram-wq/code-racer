@@ -12,9 +12,9 @@
  * The single-player screen also lists every catalog language, in catalog
  * order, with that language's stored best or `none` when nothing is saved.
  * A room race hides that list. When at least one best is stored, that list
- * offers a clear command. Clear asks first, then drops every stored best.
- * Recent runs live under a different key and stay. An empty list hides the
- * command.
+ * offers copy and a clear command. Copy writes those rows. Clear asks
+ * first, then drops every stored best. Recent runs live under a different
+ * key and stay. An empty list hides both commands.
  */
 
 import { LANGUAGES, type Language } from "@code-racer/shared";
@@ -286,36 +286,47 @@ export function PersonalBestLine({
  * The single-player list of best words per minute for each language.
  *
  * Every catalog language is a row. A language with no stored best says
- * none. When at least one best is stored, clear sits on the bests line.
- * Confirming clear replaces that command with the question until yes or
- * no. An empty list hides the command. A room race does not render this
- * list.
+ * none. When at least one best is stored, copy and clear sit on the bests
+ * line. When `onCopy` is set and at least one best is stored, that line
+ * offers copy. Confirming clear replaces that command with the question
+ * until yes or no. An empty list hides both commands. A room race does
+ * not render this list.
  */
 export function PersonalBestBreakdown({
   bests,
   clearPrompt = "idle",
+  copyStatus,
+  onCopy,
   onAskClear,
   onConfirmClear,
   onCancelClear,
 }: {
   readonly bests: PersonalBests;
   readonly clearPrompt?: PersonalBestClearPrompt;
+  readonly copyStatus?: string | undefined;
+  readonly onCopy?: (() => void) | undefined;
   readonly onAskClear?: () => void;
   readonly onConfirmClear?: () => void;
   readonly onCancelClear?: () => void;
 }) {
   const stored = hasPersonalBests(bests);
+  const showCopy = onCopy !== undefined && stored;
   return (
     <section className="bests" aria-label="Personal bests">
       <div className="bests-head">
         <p className="bests-label">bests</p>
-        {stored ? (
-          <PersonalBestClear
-            prompt={clearPrompt}
-            onAskClear={onAskClear}
-            onConfirmClear={onConfirmClear}
-            onCancelClear={onCancelClear}
-          />
+        {showCopy || stored ? (
+          <div className="bests-actions">
+            {showCopy ? <PersonalBestCopy copyStatus={copyStatus} onCopy={onCopy} /> : null}
+            {stored ? (
+              <PersonalBestClear
+                prompt={clearPrompt}
+                onAskClear={onAskClear}
+                onConfirmClear={onConfirmClear}
+                onCancelClear={onCancelClear}
+              />
+            ) : null}
+          </div>
         ) : null}
       </div>
       <ol className="bests-list">
@@ -334,6 +345,40 @@ export function PersonalBestBreakdown({
         ))}
       </ol>
     </section>
+  );
+}
+
+/**
+ * `copy`, and the status of the last write.
+ *
+ * A click does not take focus, so the passage keeps the keyboard. The
+ * status is copied when the write succeeds, and could not copy when it
+ * fails.
+ */
+function PersonalBestCopy({
+  copyStatus,
+  onCopy,
+}: {
+  readonly copyStatus: string | undefined;
+  readonly onCopy: (() => void) | undefined;
+}) {
+  return (
+    <div className="bests-copy">
+      <button
+        type="button"
+        className="bests-copy-button"
+        aria-label="Copy personal bests"
+        onMouseDown={keepScreenFocus}
+        onClick={onCopy}
+      >
+        copy
+      </button>
+      {copyStatus !== undefined ? (
+        <span className="bests-copy-status" role="status" data-copy-status={copyStatus}>
+          {copyStatus}
+        </span>
+      ) : null}
+    </div>
   );
 }
 
