@@ -510,6 +510,62 @@ describe("PersonalBestBreakdown", () => {
     expect(html).toContain("go · 20 wpm");
     expect(html).toContain("python · none");
   });
+
+  it("hides copy when nothing is stored", () => {
+    const html = render(
+      createElement(PersonalBestBreakdown, {
+        bests: {},
+        onCopy() {
+          return undefined;
+        },
+      }),
+    );
+
+    expect(html).toContain("javascript · none");
+    expect(html).not.toContain(">copy</button>");
+    expect(html).not.toContain("bests-copy");
+    expect(html).not.toContain('aria-label="Copy personal bests"');
+  });
+
+  it("offers copy beside clear when a best is stored", () => {
+    const html = render(
+      createElement(PersonalBestBreakdown, {
+        bests: { typescript: 52 },
+        onCopy() {
+          return undefined;
+        },
+        onAskClear() {
+          return undefined;
+        },
+      }),
+    );
+    const copyAt = html.indexOf("bests-copy");
+    const clearAt = html.indexOf("bests-clear");
+    const listAt = html.indexOf("bests-list");
+
+    expect(html).toContain(">copy</button>");
+    expect(html).toContain('aria-label="Copy personal bests"');
+    expect(html).toContain(">clear</button>");
+    expect(copyAt).toBeGreaterThan(-1);
+    expect(clearAt).toBeGreaterThan(copyAt);
+    expect(listAt).toBeGreaterThan(clearAt);
+  });
+
+  it("shows the copy status after a write", () => {
+    const html = render(
+      createElement(PersonalBestBreakdown, {
+        bests: { go: 20 },
+        copyStatus: "copied",
+        onCopy() {
+          return undefined;
+        },
+      }),
+    );
+
+    expect(html).toContain('role="status"');
+    expect(html).toContain('data-copy-status="copied"');
+    expect(html).toContain("copied");
+  });
 });
 
 describe("PersonalBestNote", () => {
