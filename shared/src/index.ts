@@ -6,6 +6,7 @@ export {
   pickSnippet,
 } from "./snippets.js";
 export type { Language, PickSnippetOptions, Snippet } from "./snippets.js";
+export { RACE_LIMIT_MS } from "./race-limit.js";
 export {
   CHARACTERS_PER_WORD,
   calculateAccuracy,

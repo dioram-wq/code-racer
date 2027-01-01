@@ -76,6 +76,18 @@ body {
   color: var(--amber);
 }
 
+.race-limit {
+  margin: 0 0 1rem;
+}
+
+.race-limit-label {
+  color: var(--dim);
+}
+
+.race-limit-value {
+  color: var(--amber);
+}
+
 .stat-label {
   color: var(--dim);
 }

@@ -16,6 +16,7 @@ import {
   singlePlayerPassageAction,
 } from "./race-controls.js";
 import { nextCountdownSample, raceCountdown, RaceCountdownLine } from "./race-countdown.js";
+import { nextRaceLimitSample, raceLimit, RaceLimitLine } from "./race-limit.js";
 import { adoptRacePassage, racePassageIsOnScreen } from "./race-room.js";
 import { sampleRoomRaceClock, syncRoomRaceClock, type RoomRaceClock } from "./race-room-clock.js";
 import { RaceResults } from "./race-results.js";
@@ -231,6 +232,7 @@ export function App() {
   >(undefined);
   const [request, setRequest] = useState<RoomJoinRequest | undefined>(undefined);
   const [countdownSample, setCountdownSample] = useState(() => Date.now());
+  const [limitSample, setLimitSample] = useState(() => Date.now());
   const [roomClock, setRoomClock] = useState<RoomRaceClock | undefined>(undefined);
   const [, bumpRoomClock] = useState(0);
   const [bestNote, setBestNote] = useState<
@@ -306,6 +308,12 @@ export function App() {
     : liveRaceStats(session.timing, session.typing, session.now);
   const countdownStartsAt = joined ? room.startsAt : undefined;
   const countdown = raceCountdown(countdownStartsAt, Math.max(countdownSample, Date.now()));
+  const resultsShown = room.results !== undefined;
+  const limit = raceLimit(
+    countdownStartsAt,
+    Math.max(limitSample, Date.now()),
+    resultsShown,
+  );
   const snippet = session.snippet;
   const localProgress = typingProgress(
     session.typing.cursor,
@@ -385,6 +393,22 @@ export function App() {
       }
     };
   }, [countdownStartsAt]);
+
+  useEffect(() => {
+    if (!joined || raceStartsAt === undefined || resultsShown) {
+      return;
+    }
+    const startsAt = raceStartsAt;
+    const tick = () => {
+      const now = Date.now();
+      setLimitSample((current) => nextRaceLimitSample(startsAt, current, now, false));
+    };
+    tick();
+    const id = window.setInterval(tick, RACE_CLOCK_TICK_MS);
+    return () => {
+      window.clearInterval(id);
+    };
+  }, [joined, raceStartsAt, resultsShown]);
 
   useEffect(() => {
     if (syncedClock === undefined || syncedClock.finishedAt !== null) {
@@ -924,6 +948,7 @@ export function App() {
         <span className="stat-value">{stats.accuracyLabel}</span>
       </p>
       <RaceCountdownLine countdown={countdown} />
+      <RaceLimitLine limit={limit} />
       <pre
         key={snippet.id}
         className="passage"

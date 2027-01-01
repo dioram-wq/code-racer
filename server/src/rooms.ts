@@ -6,6 +6,7 @@ import {
   pickSnippet as pickCatalogSnippet,
   playerNameBase,
   playerNameErrorMessage,
+  RACE_LIMIT_MS,
   roomIdErrorMessage,
   startLanguageErrorMessage,
   uniquePlayerName,
@@ -13,6 +14,8 @@ import {
   type RaceResultEntry,
   type Snippet,
 } from "@code-racer/shared";
+
+export { RACE_LIMIT_MS };
 
 /**
  * In-memory rooms for a multiplayer race.
@@ -56,15 +59,6 @@ export const MIN_RACE_PLAYERS = 2;
 
 /** Milliseconds between a successful start and the instant typing begins. */
 export const RACE_COUNTDOWN_MS = 3000;
-
-/**
- * How long a race may run after typing begins.
- *
- * A player who never finishes would otherwise hold the room. At this age
- * `concludeRace` ends it, keeps whoever has already finished, and lists
- * anyone still in the room as not finished.
- */
-export const RACE_LIMIT_MS = 5 * 60 * 1000;
 
 const MAX_CODE_LENGTH = 8;
 const MAX_ALLOCATION_ATTEMPTS = 32;
