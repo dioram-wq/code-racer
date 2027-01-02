@@ -17,7 +17,12 @@ import {
 } from "./race-controls.js";
 import { nextCountdownSample, raceCountdown, RaceCountdownLine } from "./race-countdown.js";
 import { nextRaceLimitSample, raceLimit, RaceLimitLine } from "./race-limit.js";
-import { adoptRacePassage, racePassageIsOnScreen } from "./race-room.js";
+import {
+  adoptRacePassage,
+  formatRaceHint,
+  racePassageIsOnScreen,
+  roomRaceHoldsPassage,
+} from "./race-room.js";
 import { sampleRoomRaceClock, syncRoomRaceClock, type RoomRaceClock } from "./race-room-clock.js";
 import { RaceResults } from "./race-results.js";
 import {
@@ -93,7 +98,7 @@ import {
   type RecentRunsCopyStatus,
 } from "./recent-runs-copy.js";
 import { MissedCharacters } from "./race-misses.js";
-import { formatPassageResult, isNextSnippetKey, openPassage } from "./race-passage.js";
+import { isNextSnippetKey, openPassage } from "./race-passage.js";
 import {
   EMPTY_WPM_TIMELINE_RUN,
   syncWpmTimelineSamples,
@@ -269,7 +274,10 @@ export function App() {
     (player) => player.id === connection.selfId && player.ready === true,
   );
   joinedRoomRef.current = joined ? connection.roomId : undefined;
-  const passageLocked = racePassageIsOnScreen(race, room.snippet, joined);
+  const resultsShown = room.results !== undefined;
+  const roomRaceHolding = roomRaceHoldsPassage(joined, room.snippet, resultsShown);
+  const passageLocked =
+    racePassageIsOnScreen(race, room.snippet, joined) || roomRaceHolding;
   const adoptedStartsAt = useRef<number | undefined>(undefined);
   const raceSnippet = room.snippet;
   const raceStartsAt = room.startsAt;
@@ -308,7 +316,6 @@ export function App() {
     : liveRaceStats(session.timing, session.typing, session.now);
   const countdownStartsAt = joined ? room.startsAt : undefined;
   const countdown = raceCountdown(countdownStartsAt, Math.max(countdownSample, Date.now()));
-  const resultsShown = room.results !== undefined;
   const limit = raceLimit(
     countdownStartsAt,
     Math.max(limitSample, Date.now()),
@@ -663,6 +670,9 @@ export function App() {
   }
 
   function goToNextSnippet() {
+    if (roomRaceHolding) {
+      return;
+    }
     setRace((current) =>
       current.session.typing.finished ? advanceLanguagePassage(current) : current,
     );
@@ -670,12 +680,13 @@ export function App() {
 
   function chooseLanguage(language: RaceLanguage) {
     // Waiting in a room has no race snippet, so the row can change before start.
-    // A countdown or a race keeps the shared passage until the buffer is finished.
-    if (racePassageIsOnScreen(race, room.snippet, joined)) {
+    // A countdown or a race keeps the shared passage until the results arrive.
+    if (racePassageIsOnScreen(race, room.snippet, joined) || roomRaceHolding) {
       return;
     }
     setRace((current) =>
-      racePassageIsOnScreen(current, room.snippet, joined)
+      racePassageIsOnScreen(current, room.snippet, joined) ||
+      roomRaceHoldsPassage(joined, room.snippet, room.results !== undefined)
         ? current
         : changeLanguagePassage(current, language),
     );
@@ -855,7 +866,9 @@ export function App() {
     }
     if (session.typing.finished && isNextSnippetKey(event.key)) {
       event.preventDefault();
-      goToNextSnippet();
+      if (!roomRaceHolding) {
+        goToNextSnippet();
+      }
       return;
     }
     if (!isTypingKey(event.key)) {
@@ -976,7 +989,7 @@ export function App() {
         onCopyStandings={showStandingsCopy ? copyFinishedStandings : undefined}
       />
       <p className={stats.finished ? "hint result" : "hint"} aria-live="polite">
-        {countdown.holding ? "wait for the start" : formatPassageResult(stats.resultLabel)}
+        {formatRaceHint(stats.resultLabel, countdown.holding, roomRaceHolding)}
       </p>
       {showResultCopy ? (
         <p className="copy-result-row">
@@ -1001,7 +1014,7 @@ export function App() {
       />
       <PersonalBestLine outcome={personalBest} />
       <PersonalBestNote outcome={personalBest} />
-      {stats.finished ? (
+      {stats.finished && !roomRaceHolding ? (
         <p className="next-row">
           <button
             type="button"
