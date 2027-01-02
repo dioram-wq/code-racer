@@ -2,7 +2,13 @@ import { createTypingState, typeText, type Snippet } from "@code-racer/shared";
 import { describe, expect, it } from "vitest";
 import type { LanguagePassage } from "./race-language.js";
 import { openPassage } from "./race-passage.js";
-import { adoptRacePassage, racePassageIsOnScreen } from "./race-room.js";
+import {
+  adoptRacePassage,
+  formatRaceHint,
+  racePassageIsOnScreen,
+  ROOM_RACE_WAIT_HINT,
+  roomRaceHoldsPassage,
+} from "./race-room.js";
 
 const clamp: Snippet = {
   id: "ts-clamp",
@@ -87,6 +93,40 @@ describe("racePassageIsOnScreen", () => {
     const done: LanguagePassage = { ...current, session: { ...current.session, typing: finished } };
     expect(finished.finished).toBe(true);
     expect(racePassageIsOnScreen(done, clamp, true)).toBe(false);
+  });
+});
+
+describe("roomRaceHoldsPassage", () => {
+  it("holds while a joined room still has a race snippet and no results", () => {
+    expect(roomRaceHoldsPassage(true, clamp, false)).toBe(true);
+  });
+
+  it("lets go when the results arrive, the snippet is gone, or the socket leaves", () => {
+    expect(roomRaceHoldsPassage(true, clamp, true)).toBe(false);
+    expect(roomRaceHoldsPassage(true, undefined, false)).toBe(false);
+    expect(roomRaceHoldsPassage(false, clamp, false)).toBe(false);
+    expect(roomRaceHoldsPassage(false, undefined, false)).toBe(false);
+  });
+});
+
+describe("formatRaceHint", () => {
+  it("still waits for the start during a countdown", () => {
+    expect(formatRaceHint(null, true, true)).toBe("wait for the start");
+    expect(formatRaceHint("48 wpm · 96% · 12.4s", true, true)).toBe("wait for the start");
+  });
+
+  it("keeps the typing hint and a single-player result unchanged", () => {
+    expect(formatRaceHint(null, false, false)).toBe("type the snippet");
+    expect(formatRaceHint("48 wpm · 96% · 12.4s", false, false)).toBe(
+      "passage complete · 48 wpm · 96% · 12.4s",
+    );
+  });
+
+  it("says the player is waiting after a local finish while the room race holds", () => {
+    expect(formatRaceHint(null, false, true)).toBe("type the snippet");
+    expect(formatRaceHint("48 wpm · 96% · 12.4s", false, true)).toBe(
+      `passage complete · 48 wpm · 96% · 12.4s · ${ROOM_RACE_WAIT_HINT}`,
+    );
   });
 });
 
